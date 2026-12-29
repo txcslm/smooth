@@ -159,7 +159,11 @@ impl App {
                     self.open(w, Some(at.monitor), Some(at.from))
                 }
             }
-            Act::App(id) => self.app(&id, at.monitor),
+            Act::App(id) => {
+                self.clear_alert(&id);
+                self.app(&id, at.monitor);
+            }
+            Act::DismissBounce(id) => self.clear_alert(&id),
             Act::Seek(to) => {
                 if let Some(t) = self.st.track.as_mut().filter(|t| t.can_seek) {
                     (t.position, t.at) = (to, Instant::now());
@@ -172,7 +176,10 @@ impl App {
                 let song = self.st.track.as_ref().map_or("", |t| &t.title);
                 self.bring(&id, smooth_core::tasks::playing(song, &own, self.st.active));
             }
-            Act::One(id, w) => self.turn_to(&self.st.icon_of(&id, w), &[w]),
+            Act::One(id, w) => {
+                self.clear_alert(&id);
+                self.turn_to(&self.st.icon_of(&id, w), &[w]);
+            }
             Act::Windows(id) => self.open(What::Windows(id), Some(at.monitor), Some(at.from)),
             Act::Launch(id) => self.launch(id, false),
             Act::Admin(id) => self.launch(id, true),
@@ -407,6 +414,12 @@ impl App {
             }
             Act::NoteOpen(id) => {
                 let note = self.st.note(id).cloned();
+                if let Some(n) = &note {
+                    let sender = self.st.sender(n);
+                    if !sender.is_empty() {
+                        self.clear_alert(&sender);
+                    }
+                }
                 // After a while of focus: to the break that has begun, and to what came in the meantime.
                 let home = self.st.toast.as_ref().is_some_and(|t| t.note.id == id && t.to == To::Timer(true));
                 self.dismiss(id);
@@ -435,8 +448,9 @@ impl App {
             Act::NotesClear => {
                 self.to.notes(notify::Cmd::Clear);
                 self.st.notes.clear();
+                self.st.notified.clear();
                 self.st.toast = None;
-                self.dirty |= topic::NOTES;
+                self.dirty |= topic::NOTES | topic::APPS;
             }
             Act::CopyCode => {
                 if let Some(c) = self.st.code.clone() {

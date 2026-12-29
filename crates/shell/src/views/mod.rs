@@ -85,6 +85,7 @@ pub fn title(st: &State, w: &What) -> String {
         What::Menu(_) => tr("Menu").into(),
         What::Tip(t) => t.clone(),
         What::Note => tr("Notifications").into(),
+        What::Bounce => tr("Notifications").into(),
         What::Hud => tr("Status indicator").into(),
         What::CornerStats => tr("System monitor").into(),
         What::Island(i) | What::Widget(i) => settings::island_name(*i).into(),
@@ -131,6 +132,7 @@ pub fn topics(w: &What) -> u32 {
         What::Menu(_) => VIEW,
         What::Tip(_) => 0,
         What::Note => NOTES | ICONS,
+        What::Bounce => APPS | ICONS | NOTES,
         What::Hud => KEYBOARD | SOUND | VIEW,
         What::CornerStats => STATS | CLOCK | SECOND,
         What::Settings(_) | What::Welcome(_) => VIEW | EDIT | ICONS | UPDATE | PLAYERS,
@@ -229,6 +231,7 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Tip(t) => (sh.measure(t, 12.5, 400, None).0.min(640.0).ceil() + 22.0 + if swatch(t).is_some() { 22.0 } else { 0.0 }, 30.0),
         What::Hud => bar::hud_size(st, sh),
         What::CornerStats => bar::corner_stats_size(st, sh),
+        What::Bounce => bar::bounce_size(st, ctx),
         What::Settings(_) => (settings::W.min(ctx.w - 24.0), settings::H.min(ctx.h - 90.0)),
         What::Welcome(_) => welcome::SIZE,
     }
@@ -248,6 +251,7 @@ pub fn radius(st: &State, w: &What, h: f32) -> f32 {
     let round = if st.cfg.look.ascii {
         match w {
             What::Island(_) | What::Hud => (h / 2.0).min(14.0),
+            What::Bounce => 12.0,
             What::CornerStats => 10.0,
             What::Menu(_) | What::Carried(_) | What::Widget(smooth_core::config::Island::Tray) => 12.0,
             What::Tip(_) => 8.0,
@@ -257,6 +261,7 @@ pub fn radius(st: &State, w: &What, h: f32) -> f32 {
     } else {
         match w {
             What::Island(_) | What::Hud | What::CornerStats => (h / 2.0).min(24.0),
+            What::Bounce => 16.0,
             What::Menu(_) | What::Widget(smooth_core::config::Island::Tray) => 18.0,
             What::Carried(_) => 15.0,
             What::Tip(_) => 11.0,
@@ -295,6 +300,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         }
         What::Hud => bar::hud_draw(ui),
         What::CornerStats => bar::corner_stats(ui),
+        What::Bounce => bar::bounce_draw(ui),
         What::Settings(p) => settings::draw(ui, *p),
         What::Welcome(n) => welcome::draw(ui, *n),
     }

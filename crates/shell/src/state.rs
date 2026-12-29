@@ -60,6 +60,8 @@ pub enum What {
     Note,
     Hud,
     CornerStats,
+    /// Persistent macOS-style bouncing notification app icon at the screen edge while the bar is hidden.
+    Bounce,
     Settings(Page),
     Welcome(u8),
 }
@@ -295,6 +297,8 @@ pub enum Act {
     Toggle(What),
     Close,
     App(String),
+    /// Dismiss a bouncing notification badge without switching to the app.
+    DismissBounce(String),
     /// Go to that second of the song.
     Seek(f64),
     /// The window of that app with the song that plays.
@@ -670,6 +674,8 @@ pub struct State {
     pub profiles: HashMap<String, Profile>,
     pub active: isize,
     pub attention: HashSet<isize>,
+    /// App ids with unread incoming notifications that keep bouncing until the user switches into the app.
+    pub notified: HashSet<String>,
     /// Apps that were closed, the last one first.
     pub closed: Vec<String>,
     /// The windows in the order they came.
@@ -900,6 +906,7 @@ impl State {
             profiles: Default::default(),
             active: 0,
             attention: Default::default(),
+            notified: Default::default(),
             closed: vec![],
             opened: vec![],
             badges: Default::default(),
@@ -1386,9 +1393,48 @@ impl State {
     pub fn progress(&self, t: &Task) -> Option<os::tray::Progress> {
         t.windows.iter().filter_map(|w| self.progress.get(w)).filter(|_| self.cfg.bar.badges).min_by_key(|p| p.percent).copied()
     }
+    /// Whether two app ids refer to the same application (including browser profiles).
+    pub fn same_app(&self, a: &str, b: &str) -> bool {
+        !a.is_empty()
+            && !b.is_empty()
+            && (a.eq_ignore_ascii_case(b)
+                || smooth_core::tasks::is_profile(a, b)
+                || smooth_core::tasks::is_profile(b, a)
+                || self.profile(a).is_some_and(|p| p.app.eq_ignore_ascii_case(b))
+                || self.profile(b).is_some_and(|p| p.app.eq_ignore_ascii_case(a)))
+    }
     /// Does a program want the user?
     pub fn alert(&self, t: &Task) -> bool {
-        t.windows.iter().any(|w| self.attention.contains(w)) || !t.windows.is_empty() && self.t3().is_some_and(|a| a.id == t.id) && self.agents.iter().flatten().any(|a| a.phase.waits())
+        t.windows.iter().any(|w| self.attention.contains(w))
+            || self.notified.iter().any(|id| self.same_app(id, &t.id))
+            || !t.windows.is_empty() && self.t3().is_some_and(|a| a.id == t.id) && self.agents.iter().flatten().any(|a| a.phase.waits())
+    }
+    /// Any app currently requesting user attention (flashing window, unread notification, or waiting agent).
+    pub fn has_alerts(&self) -> bool {
+        !self.attention.is_empty() || !self.notified.is_empty() || self.t3().is_some() && self.agents.iter().flatten().any(|a| a.phase.waits())
+    }
+    /// Ordered list of up to 3 app ids requesting attention on `monitor` (for the edge bounce capsule).
+    pub fn alerting_apps(&self, monitor: isize) -> Vec<String> {
+        let mut out: Vec<String> = vec![];
+        let mut push = |id: String| {
+            if !id.is_empty() && out.len() < 3 && !out.iter().any(|x| self.same_app(x, &id)) {
+                out.push(id);
+            }
+        };
+        for t in self.tasks_on(monitor) {
+            if self.alert(&t) {
+                push(t.id);
+            }
+        }
+        // Also include notified apps that may be minimized to tray or not currently on this screen's task list (show on main screen).
+        if monitor == self.main || self.cfg.bar.apps_on == AppsOn::Everywhere {
+            let mut extra: Vec<String> = self.notified.iter().cloned().collect();
+            extra.sort();
+            for id in extra {
+                push(id);
+            }
+        }
+        out
     }
     /// The first event starting within the hour, own ones included.
     fn next_event(&self) -> Option<(i64, &str)> {
@@ -1775,5 +1821,26 @@ pub mod tests {
         st.now = d.at(23 * 60 + 30);
         st.own = vec![own("Birthday", d.add(1).at(0))];
         assert_eq!(st.next_event(), None);
+    }
+    #[test]
+    fn notified_and_flashing_apps_stay_alerted_until_cleared() {
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
+        let tg = Task { id: "Telegram".into(), windows: vec![10], pinned: true };
+        let chrome = Task { id: "Chrome.Profile1".into(), windows: vec![20], pinned: true };
+        st.tasks = vec![tg.clone(), chrome.clone()];
+        assert!(!st.has_alerts() && !st.alert(&tg) && st.alerting_apps(0).is_empty());
+
+        st.notified.insert("Chrome".into());
+        assert!(st.has_alerts() && st.alert(&chrome) && !st.alert(&tg));
+        assert_eq!(st.alerting_apps(0), ["Chrome.Profile1"]);
+
+        st.attention.insert(10);
+        assert!(st.alert(&tg));
+        assert_eq!(st.alerting_apps(0), ["Telegram", "Chrome.Profile1"]);
+
+        // Tray-minimized app without a task row still surfaces on the main screen.
+        st.notified.insert("Discord".into());
+        st.notified.insert("Slack".into());
+        assert_eq!(st.alerting_apps(0).len(), 3, "capped at 3 edge bounce icons");
     }
 }

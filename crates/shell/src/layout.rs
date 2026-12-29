@@ -266,6 +266,24 @@ pub fn stage(ctx: Ctx, s: (f32, f32)) -> Rect {
     let y = ((ctx.h - s.1) / 2.0).max(MARGIN).round();
     rect(x, y, s.0, s.1)
 }
+/// Screen-edge position for the persistent macOS-style bouncing notification icon while the bar is hidden.
+pub fn bounce(st: &State, ctx: Ctx, s: (f32, f32)) -> Rect {
+    let margin = st.cfg.bar.distance.max(MARGIN);
+    match st.cfg.bar.edge {
+        Edge::Left => {
+            let y = ((ctx.h - s.1) * 0.42).clamp(MARGIN, (ctx.h - s.1 - MARGIN).max(MARGIN)).round();
+            rect(margin, y, s.0, s.1)
+        }
+        Edge::Bottom => {
+            let x = ((ctx.w - s.0) / 2.0).clamp(MARGIN, (ctx.w - s.0 - MARGIN).max(MARGIN)).round();
+            rect(x, (ctx.h - s.1 - margin).max(MARGIN).round(), s.0, s.1)
+        }
+        Edge::Top => {
+            let x = ((ctx.w - s.0) / 2.0).clamp(MARGIN, (ctx.w - s.0 - MARGIN).max(MARGIN)).round();
+            rect(x, margin.round(), s.0, s.1)
+        }
+    }
+}
 
 #[cfg(test)]
 mod tests {
@@ -682,6 +700,20 @@ mod tests {
                 let r = popover(&st, ctx, *from, (456.0, 500.0));
                 assert!(r.x >= from.right() + 10.0, "{r:?} overlaps {from:?}");
                 assert!(r.right() <= w - MARGIN && r.y >= MARGIN && r.bottom() <= h - MARGIN, "{r:?} on {w}x{h}");
+            }
+        }
+    }
+    #[test]
+    fn bounce_capsule_stays_at_configured_screen_edge() {
+        let (ctx, mut st) = screen(1920.0, 1080.0);
+        for edge in [Edge::Left, Edge::Bottom, Edge::Top] {
+            st.cfg.bar.edge = edge;
+            let r = bounce(&st, ctx, (52.0, 52.0));
+            assert!(r.x >= MARGIN && r.right() <= ctx.w - MARGIN && r.y >= MARGIN && r.bottom() <= ctx.h - MARGIN, "{edge:?}: {r:?}");
+            match edge {
+                Edge::Left => assert_eq!(r.x, MARGIN),
+                Edge::Bottom => assert_eq!(r.bottom(), ctx.h - MARGIN),
+                Edge::Top => assert_eq!(r.y, MARGIN),
             }
         }
     }

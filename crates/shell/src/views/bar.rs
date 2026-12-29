@@ -1495,6 +1495,9 @@ fn apps_v(f: &mut VFlow, st: &State, ctx: Ctx) {
                 None => Drawn::Letter(name),
             };
             ui.out.sprites.push(Sprite { key: key.clone(), r: icon_r, draw, badge: st.badge(t), magnify: true });
+            if alert {
+                ui.p.fill(r.center(36.0, 34.0), rad, c.warn.alpha(0.22));
+            }
             if !t.windows.is_empty() && (alert || st.cfg.bar.marks != Marks::None) {
                 let h = if on || alert {
                     16.0
@@ -1988,6 +1991,57 @@ pub fn corner_stats(ui: &mut Ui) {
     ui.text(&percent(mem), a.cut_left(28.0), 10.5, if hot_mem { 600 } else { 500 }, mem_col);
     let day = Date::of(st.now);
     ui.right(&format!("{} {}", smooth_core::i18n::weekday_short(day.weekday()), day.d), a, 10.5, 400, c.faint);
+}
+
+/// Compact edge capsule showing apps with unread notifications / flashing windows while the bar is hidden.
+pub fn bounce_size(st: &State, ctx: Ctx) -> (f32, f32) {
+    let n = st.alerting_apps(ctx.monitor).len().clamp(1, 3) as f32;
+    let step = 44.0;
+    let pad = 8.0;
+    if st.cfg.bar.edge.vertical() {
+        (52.0, pad + n * step)
+    } else {
+        (pad + n * step, 52.0)
+    }
+}
+
+pub fn bounce_draw(ui: &mut Ui) {
+    let (st, c) = (ui.st, ui.c);
+    let apps = st.alerting_apps(ui.ctx.monitor);
+    if apps.is_empty() {
+        return;
+    }
+    let vert = st.cfg.bar.edge.vertical();
+    let rad = if st.cfg.look.ascii { 8.0 } else { 12.0 };
+    let icon = st.cfg.bar.icon_size.clamp(24.0, 30.0);
+    let mut a = ui.p.area().inset(4.0, 4.0);
+    for id in apps {
+        let slot = if vert { a.cut_top(44.0) } else { a.cut_left(44.0) };
+        let name = st.app_name(&id);
+        let note_count = st.notes.iter().filter(|n| st.same_app(&st.sender(n), &id)).count();
+        let latest_body = st
+            .notes
+            .iter()
+            .find(|n| st.same_app(&st.sender(n), &id))
+            .map(|n| if n.body.is_empty() { n.title.clone() } else { format!("{} — {}", n.title, n.body) });
+        ui.p.fill(slot.center(38.0, 38.0), rad, c.warn.alpha(0.20));
+        let s = ui.spot(slot.center(40.0, 40.0), &name, rad, Act::App(id.clone()));
+        s.alt = Act::DismissBounce(id.clone());
+        s.tip = Some(latest_body.map_or(name.clone(), |b| format!("{name}: {b}")));
+        let draw = match st.app_icon(&id) {
+            Some(b) => Drawn::Icon(b, 1.0),
+            None => Drawn::Letter(name),
+        };
+        let badge = Some(Badge::Number(if note_count > 1 { note_count.min(99).to_string() } else { String::new() }));
+        ui.out.sprites.push(Sprite { key: format!("bounce:{id}"), r: slot.center(icon, icon), draw, badge, magnify: false });
+        // Crisp amber indicator along the screen edge side.
+        let dot = if vert {
+            rect(slot.x + 1.0, slot.cy() - 7.0, 3.0, 14.0)
+        } else {
+            rect(slot.cx() - 7.0, slot.bottom() - 4.0, 14.0, 3.0)
+        };
+        ui.p.fill(dot, 1.5, c.warn);
+    }
 }
 
 #[cfg(test)]

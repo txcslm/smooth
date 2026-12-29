@@ -135,6 +135,8 @@ pub enum Tick {
     Stage,
     /// Drive the mechanical flip-matrix animation on the always-visible corner clock.
     ClockAnim,
+    /// Periodically bounce icons of apps that have unread notifications or flashing windows.
+    Bounce,
 }
 
 struct TrayMenu {
@@ -752,6 +754,12 @@ impl App {
         } else if !corner {
             self.cancel(Tick::ClockAnim);
         }
+        let alerting = self.visible && !self.game && !self.quiet() && self.st.has_alerts() && self.st.cfg.bar.hop && !self.motion.reduced;
+        if alerting && !self.waiting(Tick::Bounce) {
+            self.after(Tick::Bounce, 1850);
+        } else if !alerting {
+            self.cancel(Tick::Bounce);
+        }
         if let Some(ms) = measure_every(self.shows(Island::meter) || corner, widget.is_some_and(Island::meter), self.game, self.looks) {
             if !self.waiting(Tick::Stats) {
                 self.after(Tick::Stats, ms);
@@ -1025,6 +1033,7 @@ impl App {
                     self.later(Tick::ClockAnim, next_ms);
                 }
             }
+            Tick::Bounce => self.bounce_alerts(),
             Tick::Reveal => {
                 // A window may have come into the corner by now.
                 self.look_around();
@@ -1322,6 +1331,7 @@ impl App {
                     self.poke(&self.st.icon_of(&id, h), Poke::Hop(LEAP));
                     self.flashes(id);
                 }
+                self.later(Tick::Bounce, 1850);
             }
             return;
         }
@@ -1487,6 +1497,60 @@ impl App {
             self.after(Tick::Hop, time.as_millis() as u64 + 40);
         }
     }
+    /// Clear unread-notification and flashing-window attention state for `id`.
+    pub fn clear_alert(&mut self, id: &str) {
+        if id.is_empty() {
+            return;
+        }
+        let mut changed = false;
+        let matching_notified: Vec<String> = self.st.notified.iter().filter(|x| self.st.same_app(x, id)).cloned().collect();
+        for k in matching_notified {
+            changed |= self.st.notified.remove(&k);
+        }
+        let matching_wins: Vec<isize> = self.st.attention.iter().copied().filter(|h| self.st.owner.get(h).is_some_and(|o| self.st.same_app(o, id))).collect();
+        for w in matching_wins {
+            changed |= self.st.attention.remove(&w);
+        }
+        if changed {
+            self.dirty |= topic::APPS | topic::NOTES;
+        }
+    }
+    /// Whether `id` currently owns the foreground window.
+    fn is_active_app(&self, id: &str) -> bool {
+        self.st.owner.get(&self.st.active).is_some_and(|o| self.st.same_app(o, id))
+    }
+    /// Periodically bounce every app icon that has an unread notification or flashing window.
+    fn bounce_alerts(&mut self) {
+        if !self.visible || self.game || self.quiet() || !self.st.has_alerts() || !self.st.cfg.bar.hop || self.motion.reduced {
+            return;
+        }
+        let mut bounced = false;
+        for i in 0..self.screens.len() {
+            let mon = self.screens[i].m.id;
+            if self.screens[i].side == Side::Here {
+                let keys: Vec<String> = self
+                    .st
+                    .tasks_on(mon)
+                    .into_iter()
+                    .filter(|t| self.st.alert(t))
+                    .map(|t| match self.st.one(&t) {
+                        Some(w) => self.st.icon_of(&t.id, w.hwnd),
+                        None => t.id,
+                    })
+                    .collect();
+                for k in keys {
+                    let _ = self.screens[i].with(&self.st, self.motion, Slot::Bar(Island::Apps), |cx, s| s.page.poke(cx, &k, Poke::Hop(LEAP)));
+                    bounced = true;
+                }
+            } else if self.screens[i].bounce.is_some() {
+                self.screens[i].bounce_hop(&self.st, self.motion);
+                bounced = true;
+            }
+        }
+        if bounced {
+            self.later(Tick::Bounce, 1850);
+        }
+    }
     /// Another window came to the front.
     fn activated(&mut self) {
         let front = wins::foreground();
@@ -1502,6 +1566,9 @@ impl App {
             self.st.active = h;
             self.st.attention.remove(&h);
             self.dirty |= topic::APPS;
+        }
+        if let Some(id) = self.st.owner.get(&h).cloned() {
+            self.clear_alert(&id);
         }
         // The time goes to the browser, not to a profile that may be gone tomorrow.
         self.used.0 = self.st.owner.get(&h).map(|id| self.st.profile(id).map_or(id, |p| &p.app).clone()).unwrap_or_default();
@@ -2511,11 +2578,12 @@ impl App {
             let pointed = s.side == Side::Pill && matches!(self.hover, Some((w, Slot::Bar(Island::Pill), _)) if w == s.input);
             let hud = !full && self.st.hud.is_some_and(|(_, t, m)| t > Instant::now() && m == id);
             let corner = !full && !self.game && self.st.cfg.bar.corner_stats && id == self.st.main;
+            let bounce = !full && !self.game && !self.quiet() && !self.st.alerting_apps(id).is_empty();
             let side = Side::of(Scene {
                 away,
                 revealed: self.revealed == Some(id),
                 used: panel == Some(false) && !shot || panel.is_none() && menu,
-                middle: panel == Some(true) || cargo || hud || corner || s.card(&self.st).is_some() || self.shown.picker.as_ref().is_some_and(|p| p.monitor == id),
+                middle: panel == Some(true) || cargo || hud || corner || bounce || s.card(&self.st).is_some() || self.shown.picker.as_ref().is_some_and(|p| p.monitor == id),
                 news: pointed || shot || self.news(id, full),
             });
             if s.side != side {
@@ -2940,8 +3008,19 @@ impl App {
                 let notes = &self.st.notes;
                 self.st.icons.borrow_mut().retain(|k, _| k.strip_prefix(FACE).is_none_or(|p| notes.iter().any(|n| n.face.as_ref().is_some_and(|f| f.path == p))));
                 let fresh: Vec<_> = self.st.notes.iter().filter(|n| new.contains(&n.id) && !self.st.cfg.alerts.muted.contains(&n.aumid)).cloned().collect();
+                let mut alerted = false;
                 for n in fresh.into_iter().rev() {
+                    let sender = self.st.sender(&n);
+                    if !sender.is_empty() && !self.is_active_app(&sender) && !self.quiet() {
+                        if self.st.notified.insert(sender) {
+                            alerted = true;
+                        }
+                    }
                     self.toast(n);
+                }
+                if alerted {
+                    self.dirty |= topic::APPS;
+                    self.later(Tick::Bounce, 120);
                 }
             }
         }

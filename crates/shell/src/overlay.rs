@@ -145,6 +145,7 @@ pub struct Shown {
 pub enum Slot {
     Menu,
     Note,
+    Bounce,
     Sheet,
     Pop,
     Bar(Island),
@@ -208,6 +209,8 @@ pub struct Overlay {
     hud: Option<Surface>,
     /// Always-visible quiet Braille CPU/RAM corner badge.
     corner: Option<Surface>,
+    /// Persistent macOS-style bouncing notification app icon at the screen edge while the bar is hidden.
+    pub bounce: Option<Surface>,
     /// The picture under the pointer, and the outline and the shade of the place the window goes to.
     cargo: Option<Surface>,
     target: Option<[Frame; 2]>,
@@ -303,6 +306,7 @@ impl Overlay {
             tip: None,
             hud: None,
             corner: None,
+            bounce: None,
             cargo: None,
             target: None,
             leaving: vec![],
@@ -380,7 +384,7 @@ impl Overlay {
         self.feel(st)?;
         let mut done = Ok(());
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
-        for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.note, &mut self.tip, &mut self.hud, &mut self.corner, &mut self.cargo].into_iter().flatten()) {
+        for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.note, &mut self.tip, &mut self.hud, &mut self.corner, &mut self.bounce, &mut self.cargo].into_iter().flatten()) {
             // As in `refresh`, one that fails does not keep the others from it.
             done = done.and(s.redo(&cx, &self.style));
         }
@@ -883,6 +887,38 @@ impl Overlay {
             }
             (None, false) => {}
         }
+        let quiet = st.cfg.alerts.do_not_disturb || st.timer.as_ref().is_some_and(|t| t.focus && t.paused.is_none());
+        let want_bounce = self.side != Side::Here && !self.kept_off && !quiet && !st.alerting_apps(self.m.id).is_empty();
+        match (self.bounce.as_mut(), want_bounce) {
+            (Some(s), true) => {
+                let r = layout::bounce(st, cx.ctx, views::size(st, &sh, cx.ctx, &What::Bounce));
+                note(s.update(&cx, &What::Bounce, r, dirty, motion.follow()));
+            }
+            (None, true) => {
+                let r = layout::bounce(st, cx.ctx, views::size(st, &sh, cx.ctx, &What::Bounce));
+                let make = || -> Result<Surface> {
+                    let s = Surface::new(&cx, &self.style, size, &What::Bounce, r, edge)?;
+                    self.panels.Children()?.InsertAtTop(&s.glass.root)?;
+                    let from = match st.cfg.bar.edge {
+                        Edge::Left => (0.0, r.cy()),
+                        Edge::Bottom => (r.cx(), cx.ctx.h),
+                        Edge::Top => (r.cx(), 0.0),
+                    };
+                    s.glass.pop_in((from.0 * self.scale, from.1 * self.scale), motion.popover())?;
+                    Ok(s)
+                };
+                match make() {
+                    Ok(s) => self.bounce = Some(s),
+                    Err(e) => note(Err(e)),
+                }
+            }
+            (Some(_), false) => {
+                let s = self.bounce.take().unwrap();
+                note(s.glass.pop_out(motion.popover().mul_f32(0.8)));
+                self.leaving.push((s, None));
+            }
+            (None, false) => {}
+        }
         note(self.haul(st, motion, shown.cargo.as_ref(), dirty));
         if self.cargo.is_none() {
             self.pictures(motion);
@@ -1018,8 +1054,23 @@ impl Overlay {
     }
     /// After the screen was off: nothing may be left halfway.
     pub fn settle(&self) {
-        for s in self.bar.iter().map(|b| &b.1).chain([&self.pop, &self.sheet, &self.menu, &self.note, &self.tip, &self.hud, &self.corner, &self.cargo].into_iter().flatten()) {
+        for s in self.bar.iter().map(|b| &b.1).chain([&self.pop, &self.sheet, &self.menu, &self.note, &self.tip, &self.hud, &self.corner, &self.bounce, &self.cargo].into_iter().flatten()) {
             let _ = s.glass.settle();
+        }
+    }
+    /// Spring-hop the edge notification capsule away from the screen edge, like a macOS hidden dock icon.
+    pub fn bounce_hop(&self, st: &State, motion: Motion) {
+        let Some(s) = &self.bounce else { return };
+        let time = motion.hop();
+        if motion.reduced || time.is_zero() || !st.cfg.bar.hop {
+            return;
+        }
+        let r = px(s.rect, self.scale);
+        let vert = st.cfg.bar.edge.vertical();
+        let dir = if st.cfg.bar.edge == Edge::Top { -1.0 } else { 1.0 };
+        let _ = s.glass.root.SetCenterPoint(Vector3 { X: r.cx(), Y: r.cy(), Z: 0.0 });
+        if let Ok(v) = s.glass.root.cast::<Visual>() {
+            let _ = smooth_compose::play::hop(&v, 16.0 * self.scale * dir, vert, time);
         }
     }
     /// Rebuild thumbnails only when their composition device has been lost.
@@ -1108,7 +1159,7 @@ impl Overlay {
             let r = px(r, k);
             v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, 0));
         }
-        for s in self.bar.iter().filter(|b| self.side.shows(b.0)).map(|b| &b.1).chain([&self.pop, &self.sheet, &self.note, &self.menu].into_iter().flatten()) {
+        for s in self.bar.iter().filter(|b| self.side.shows(b.0)).map(|b| &b.1).chain([&self.pop, &self.sheet, &self.note, &self.bounce, &self.menu].into_iter().flatten()) {
             let r = px(s.rect, k);
             v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, (views::radius(st, &s.what, s.rect.h) * k) as i32));
         }
@@ -1146,7 +1197,7 @@ impl Overlay {
                 out.push(Slot::Bar(*i));
             }
         }
-        for (slot, s) in [(Slot::Pop, &mut self.pop), (Slot::Sheet, &mut self.sheet), (Slot::Menu, &mut self.menu), (Slot::Note, &mut self.note)] {
+        for (slot, s) in [(Slot::Pop, &mut self.pop), (Slot::Sheet, &mut self.sheet), (Slot::Menu, &mut self.menu), (Slot::Note, &mut self.note), (Slot::Bounce, &mut self.bounce)] {
             if let Some(s) = s {
                 if std::mem::take(&mut s.swapped) {
                     out.push(slot);
@@ -1162,6 +1213,7 @@ impl Overlay {
         match s {
             Slot::Menu => self.menu.as_ref(),
             Slot::Note => self.note.as_ref(),
+            Slot::Bounce => self.bounce.as_ref(),
             Slot::Sheet => self.sheet.as_ref(),
             Slot::Pop => self.pop.as_ref(),
             Slot::Bar(i) => self.bar.iter().find(|b| b.0 == i).map(|b| &b.1),
@@ -1173,6 +1225,7 @@ impl Overlay {
         let surface = match s {
             Slot::Menu => self.menu.as_mut(),
             Slot::Note => self.note.as_mut(),
+            Slot::Bounce => self.bounce.as_mut(),
             Slot::Sheet => self.sheet.as_mut(),
             Slot::Pop => self.pop.as_mut(),
             Slot::Bar(i) => self.bar.iter_mut().find(|b| b.0 == i).map(|b| &mut b.1),
@@ -1204,7 +1257,7 @@ impl Overlay {
     }
     /// What is at a point, from the top layer down.
     pub fn hit(&self, st: &State, x: f32, y: f32) -> Option<(Slot, Option<Place>)> {
-        let mut slots = vec![Slot::Menu, Slot::Sheet, Slot::Pop, Slot::Note];
+        let mut slots = vec![Slot::Menu, Slot::Sheet, Slot::Pop, Slot::Note, Slot::Bounce];
         // An open panel covers its neighbours.
         let (open, rest): (Vec<_>, Vec<_>) = self.bar.iter().filter(|b| self.side.shows(b.0)).partition(|b| !matches!(b.1.what, What::Island(_)));
         slots.extend(open.into_iter().chain(rest).map(|b| Slot::Bar(b.0)));
@@ -1525,7 +1578,7 @@ impl Overlay {
     /// takes the topmost one under the pointer, and would find nothing but ours. Returns when to look again.
     fn fit(&mut self, now: Instant) -> Option<Instant> {
         let open = self.edge.vertical()
-            || [&self.pop, &self.sheet, &self.menu, &self.note, &self.tip, &self.hud, &self.corner, &self.cargo].into_iter().any(|s| s.is_some())
+            || [&self.pop, &self.sheet, &self.menu, &self.note, &self.tip, &self.hud, &self.corner, &self.bounce, &self.cargo].into_iter().any(|s| s.is_some())
             || self.bar.iter().any(|b| !matches!(b.1.what, What::Island(_)))
             || !self.leaving.is_empty()
             || !self.fading_drags.is_empty()
@@ -1557,7 +1610,7 @@ impl Overlay {
                 next = Some(next.map_or(t, |n| n.min(t)));
             }
         };
-        for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.note, &mut self.tip, &mut self.hud, &mut self.corner, &mut self.cargo].into_iter().flatten()) {
+        for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.note, &mut self.tip, &mut self.hud, &mut self.corner, &mut self.bounce, &mut self.cargo].into_iter().flatten()) {
             soon(s.tick(now));
         }
         soon(self.band.as_ref().and_then(|b| b.tick(now).ok().flatten()));
