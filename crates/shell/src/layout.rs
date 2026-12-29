@@ -267,19 +267,23 @@ pub fn stage(ctx: Ctx, s: (f32, f32)) -> Rect {
     rect(x, y, s.0, s.1)
 }
 /// Screen-edge position for the persistent macOS-style bouncing notification icon while the bar is hidden.
-pub fn bounce(st: &State, ctx: Ctx, s: (f32, f32)) -> Rect {
+/// When `anchor` is provided (the alerting app's resting rect in the dock/tray), aligns directly onto it.
+pub fn bounce(st: &State, ctx: Ctx, s: (f32, f32), anchor: Option<Rect>) -> Rect {
     let margin = st.cfg.bar.distance.max(MARGIN);
     match st.cfg.bar.edge {
         Edge::Left => {
-            let y = ((ctx.h - s.1) * 0.42).clamp(MARGIN, (ctx.h - s.1 - MARGIN).max(MARGIN)).round();
+            let raw_y = anchor.map_or((ctx.h - s.1) * 0.42, |a| a.cy() - s.1 / 2.0);
+            let y = raw_y.clamp(MARGIN, (ctx.h - s.1 - MARGIN).max(MARGIN)).round();
             rect(margin, y, s.0, s.1)
         }
         Edge::Bottom => {
-            let x = ((ctx.w - s.0) / 2.0).clamp(MARGIN, (ctx.w - s.0 - MARGIN).max(MARGIN)).round();
+            let raw_x = anchor.map_or((ctx.w - s.0) / 2.0, |a| a.cx() - s.0 / 2.0);
+            let x = raw_x.clamp(MARGIN, (ctx.w - s.0 - MARGIN).max(MARGIN)).round();
             rect(x, (ctx.h - s.1 - margin).max(MARGIN).round(), s.0, s.1)
         }
         Edge::Top => {
-            let x = ((ctx.w - s.0) / 2.0).clamp(MARGIN, (ctx.w - s.0 - MARGIN).max(MARGIN)).round();
+            let raw_x = anchor.map_or((ctx.w - s.0) / 2.0, |a| a.cx() - s.0 / 2.0);
+            let x = raw_x.clamp(MARGIN, (ctx.w - s.0 - MARGIN).max(MARGIN)).round();
             rect(x, margin.round(), s.0, s.1)
         }
     }
@@ -706,14 +710,27 @@ mod tests {
     #[test]
     fn bounce_capsule_stays_at_configured_screen_edge() {
         let (ctx, mut st) = screen(1920.0, 1080.0);
+        let anchor = rect(8.0, 280.0, 32.0, 32.0);
         for edge in [Edge::Left, Edge::Bottom, Edge::Top] {
             st.cfg.bar.edge = edge;
-            let r = bounce(&st, ctx, (52.0, 52.0));
+            let r = bounce(&st, ctx, (52.0, 52.0), None);
             assert!(r.x >= MARGIN && r.right() <= ctx.w - MARGIN && r.y >= MARGIN && r.bottom() <= ctx.h - MARGIN, "{edge:?}: {r:?}");
             match edge {
                 Edge::Left => assert_eq!(r.x, MARGIN),
                 Edge::Bottom => assert_eq!(r.bottom(), ctx.h - MARGIN),
                 Edge::Top => assert_eq!(r.y, MARGIN),
+            }
+            let anchored = bounce(&st, ctx, (52.0, 52.0), Some(anchor));
+            match edge {
+                Edge::Left => {
+                    assert_eq!(anchored.x, MARGIN);
+                    assert!((anchored.cy() - anchor.cy()).abs() <= 1.0, "{anchored:?} vs {anchor:?}");
+                }
+                Edge::Bottom | Edge::Top => {
+                    let h_anchor = rect(640.0, 1030.0, 32.0, 32.0);
+                    let ha = bounce(&st, ctx, (52.0, 52.0), Some(h_anchor));
+                    assert!((ha.cx() - h_anchor.cx()).abs() <= 1.0, "{ha:?} vs {h_anchor:?}");
+                }
             }
         }
     }

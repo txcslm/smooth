@@ -90,6 +90,67 @@ pub fn hop(v: &Visual, up: f32, vertical_bar: bool, time: Duration) -> Result<()
     move_through(sx, &[(0.08, 1.08, &fall), (0.24, 0.95, &rise), (0.60, 0.98, &fall), (0.70, 1.10, &rise), (1.0, 1.0, &rise)])?;
     move_through(sy, &[(0.08, 0.88, &fall), (0.24, 1.07, &rise), (0.60, 1.02, &fall), (0.70, 0.88, &rise), (1.0, 1.0, &rise)])
 }
+/// Lively macOS-style double-bounce away from the screen edge to draw attention to unread alerts.
+pub fn alert_bounce(v: &Visual, up: f32, vertical_bar: bool, time: Duration) -> Result<()> {
+    if time.is_zero() {
+        return Ok(());
+    }
+    let c = v.Compositor()?;
+    let rise = c.CreateCubicBezierEasingFunction(Vector2 { X: 0.16, Y: 0.82 }, Vector2 { X: 0.42, Y: 1.0 })?;
+    let fall = c.CreateCubicBezierEasingFunction(Vector2 { X: 0.58, Y: 0.0 }, Vector2 { X: 0.84, Y: 0.22 })?;
+    let move_through = |name: &HSTRING, keys: &[(f32, f32, &CubicBezierEasingFunction)]| -> Result<()> {
+        let a = c.CreateScalarKeyFrameAnimation()?;
+        for (t, x, e) in keys {
+            a.InsertKeyFrameWithEasingFunction(*t, *x, *e)?;
+        }
+        a.SetDuration(span(time))?;
+        v.StartAnimation(name, &a)
+    };
+    let (axis, delta, sx, sy) = if vertical_bar {
+        (h!("Offset.X"), up, h!("Scale.Y"), h!("Scale.X"))
+    } else {
+        (h!("Offset.Y"), -up, h!("Scale.X"), h!("Scale.Y"))
+    };
+    move_through(
+        axis,
+        &[
+            (0.0, 0.0, &fall),
+            (0.07, 0.0, &fall),
+            (0.28, delta, &rise),
+            (0.50, 0.0, &fall),
+            (0.56, 0.0, &fall),
+            (0.74, delta * 0.56, &rise),
+            (0.92, 0.0, &fall),
+            (1.0, 0.0, &rise),
+        ],
+    )?;
+    move_through(
+        sx,
+        &[
+            (0.0, 1.0, &fall),
+            (0.07, 1.10, &fall),
+            (0.22, 0.93, &rise),
+            (0.50, 1.0, &fall),
+            (0.56, 1.11, &fall),
+            (0.70, 0.95, &rise),
+            (0.92, 1.05, &fall),
+            (1.0, 1.0, &rise),
+        ],
+    )?;
+    move_through(
+        sy,
+        &[
+            (0.0, 1.0, &fall),
+            (0.07, 0.87, &fall),
+            (0.22, 1.09, &rise),
+            (0.50, 1.0, &fall),
+            (0.56, 0.87, &fall),
+            (0.70, 1.06, &rise),
+            (0.92, 0.94, &fall),
+            (1.0, 1.0, &rise),
+        ],
+    )
+}
 /// Sink by about `down` pixels towards the edge and come back: what it stands for went away.
 pub fn dip(v: &Visual, down: f32, vertical_bar: bool, on: Option<Spring>) -> Result<()> {
     let Some(s) = on else { return Ok(()) };

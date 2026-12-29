@@ -2032,7 +2032,15 @@ pub fn bounce_draw(ui: &mut Ui) {
             Some(b) => Drawn::Icon(b, 1.0),
             None => Drawn::Letter(name),
         };
-        let badge = Some(Badge::Number(if note_count > 1 { note_count.min(99).to_string() } else { String::new() }));
+        let badge = if note_count > 1 {
+            Some(Badge::Number(note_count.min(99).to_string()))
+        } else {
+            st.tasks_on(ui.ctx.monitor)
+                .into_iter()
+                .find(|t| st.same_app(&t.id, &id))
+                .and_then(|t| st.badge(&t))
+                .or_else(|| Some(Badge::Number(String::new())))
+        };
         ui.out.sprites.push(Sprite { key: format!("bounce:{id}"), r: slot.center(icon, icon), draw, badge, magnify: false });
         // Crisp amber indicator along the screen edge side.
         let dot = if vert {

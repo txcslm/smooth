@@ -380,6 +380,10 @@ pub struct App {
     memory: Memory,
     /// The pins the order of the apps was made for.
     pins_were: Vec<String>,
+    /// Last seen taskbar overlay badge hashes per hwnd so new/changed badges trigger a bounce.
+    badge_hashes: HashMap<isize, u64>,
+    badges_seen: bool,
+    numbers_seen: bool,
     quit: bool,
 }
 
@@ -534,6 +538,9 @@ impl App {
             devices: Devices { watched: false, fresh: false, next: Instant::now() },
             memory: store::load(&crate::update::memory_file()),
             pins_were: vec![],
+            badge_hashes: HashMap::new(),
+            badges_seen: false,
+            numbers_seen: false,
             quit: false,
         };
         a.tidy();
@@ -756,7 +763,7 @@ impl App {
         }
         let alerting = self.visible && !self.game && !self.quiet() && self.st.has_alerts() && self.st.cfg.bar.hop && !self.motion.reduced;
         if alerting && !self.waiting(Tick::Bounce) {
-            self.after(Tick::Bounce, 1850);
+            self.after(Tick::Bounce, 1550);
         } else if !alerting {
             self.cancel(Tick::Bounce);
         }
@@ -1328,10 +1335,11 @@ impl App {
             if h != self.st.active && self.st.attention.insert(h) {
                 self.dirty |= topic::APPS;
                 if let Some(id) = self.st.owner.get(&h).cloned() {
-                    self.poke(&self.st.icon_of(&id, h), Poke::Hop(LEAP));
+                    self.poke(&self.st.icon_of(&id, h), Poke::AlertHop(22.0));
                     self.flashes(id);
                 }
-                self.later(Tick::Bounce, 1850);
+                let hidden = self.screens.iter().any(|s| s.side != Side::Here);
+                self.later(Tick::Bounce, if hidden { 180 } else { 1550 });
             }
             return;
         }
@@ -1519,12 +1527,25 @@ impl App {
     fn is_active_app(&self, id: &str) -> bool {
         self.st.owner.get(&self.st.active).is_some_and(|o| self.st.same_app(o, id))
     }
+    /// Mark `id` as having an unread notification and kick off the macOS-style bounce if not foreground.
+    fn mark_alert(&mut self, id: String) -> bool {
+        if id.is_empty() || self.is_active_app(&id) || self.quiet() || self.st.cfg.alerts.muted.contains(&id) {
+            return false;
+        }
+        let inserted = self.st.notified.insert(id);
+        self.dirty |= topic::APPS;
+        if self.st.cfg.bar.hop && !self.motion.reduced {
+            self.later(Tick::Bounce, 180);
+        }
+        inserted
+    }
     /// Periodically bounce every app icon that has an unread notification or flashing window.
     fn bounce_alerts(&mut self) {
         if !self.visible || self.game || self.quiet() || !self.st.has_alerts() || !self.st.cfg.bar.hop || self.motion.reduced {
             return;
         }
         let mut bounced = false;
+        let mut pending = false;
         for i in 0..self.screens.len() {
             let mon = self.screens[i].m.id;
             if self.screens[i].side == Side::Here {
@@ -1539,16 +1560,20 @@ impl App {
                     })
                     .collect();
                 for k in keys {
-                    let _ = self.screens[i].with(&self.st, self.motion, Slot::Bar(Island::Apps), |cx, s| s.page.poke(cx, &k, Poke::Hop(LEAP)));
+                    let _ = self.screens[i].with(&self.st, self.motion, Slot::Bar(Island::Apps), |cx, s| s.page.poke(cx, &k, Poke::AlertHop(22.0)));
                     bounced = true;
                 }
             } else if self.screens[i].bounce.is_some() {
                 self.screens[i].bounce_hop(&self.st, self.motion);
                 bounced = true;
+            } else if !self.st.alerting_apps(mon).is_empty() {
+                pending = true;
             }
         }
-        if bounced {
-            self.later(Tick::Bounce, 1850);
+        if pending && !bounced {
+            self.later(Tick::Bounce, 220);
+        } else if bounced {
+            self.later(Tick::Bounce, 1550);
         }
     }
     /// Another window came to the front.
@@ -1733,7 +1758,26 @@ impl App {
             Msg::Notes(e) => self.notes(e),
             Msg::Tray(e) => self.tray(e),
             Msg::Numbers(n) => {
-                st.numbers = n;
+                let changed: Vec<String> = if self.numbers_seen {
+                    n.iter()
+                        .filter(|(k, v)| !v.is_empty() && v.as_str() != "0" && self.st.numbers.get(*k) != Some(*v))
+                        .map(|(k, _)| k.clone())
+                        .collect()
+                } else {
+                    vec![]
+                };
+                self.st.numbers = n;
+                self.numbers_seen = true;
+                for k in changed {
+                    let canonical = self
+                        .st
+                        .apps
+                        .iter()
+                        .find(|a| a.id.eq_ignore_ascii_case(&k))
+                        .map(|a| a.id.clone())
+                        .unwrap_or(k);
+                    self.mark_alert(canonical);
+                }
                 self.dirty |= topic::APPS;
             }
             Msg::NotSaved(p) => self.not_saved(&p),
@@ -3008,19 +3052,10 @@ impl App {
                 let notes = &self.st.notes;
                 self.st.icons.borrow_mut().retain(|k, _| k.strip_prefix(FACE).is_none_or(|p| notes.iter().any(|n| n.face.as_ref().is_some_and(|f| f.path == p))));
                 let fresh: Vec<_> = self.st.notes.iter().filter(|n| new.contains(&n.id) && !self.st.cfg.alerts.muted.contains(&n.aumid)).cloned().collect();
-                let mut alerted = false;
                 for n in fresh.into_iter().rev() {
                     let sender = self.st.sender(&n);
-                    if !sender.is_empty() && !self.is_active_app(&sender) && !self.quiet() {
-                        if self.st.notified.insert(sender) {
-                            alerted = true;
-                        }
-                    }
+                    self.mark_alert(sender);
                     self.toast(n);
-                }
-                if alerted {
-                    self.dirty |= topic::APPS;
-                    self.later(Tick::Bounce, 120);
                 }
             }
         }
@@ -3226,7 +3261,32 @@ impl App {
                 self.dirty |= topic::TRAY;
             }
             tray::Event::Badges(all) => {
+                let sig = |p: &smooth_platform::image::Pixels| -> u64 {
+                    use std::hash::{Hash, Hasher};
+                    let mut h = std::collections::hash_map::DefaultHasher::new();
+                    p.w.hash(&mut h);
+                    p.h.hash(&mut h);
+                    p.bgra.hash(&mut h);
+                    h.finish()
+                };
+                let new_hashes: HashMap<isize, u64> = all.iter().map(|(w, p)| (*w, sig(p))).collect();
+                let mut changed: Vec<String> = vec![];
+                if self.badges_seen {
+                    for (w, h) in &new_hashes {
+                        if self.badge_hashes.get(w) != Some(h) {
+                            let id = self.st.owner.get(w).cloned().unwrap_or_else(|| self.st.app_of(util::process_path(tray::window_pid(*w)).unwrap_or_default()));
+                            if !id.is_empty() {
+                                changed.push(id);
+                            }
+                        }
+                    }
+                }
+                self.badge_hashes = new_hashes;
+                self.badges_seen = true;
                 self.st.badges = all.into_iter().map(|(w, p)| (w, Bitmap::new(p.w, p.h, p.bgra.clone()))).collect();
+                for id in changed {
+                    self.mark_alert(id);
+                }
                 self.dirty |= topic::APPS;
             }
             tray::Event::Progress(all) => {
@@ -3237,6 +3297,7 @@ impl App {
                 // Its icon may be one from before we started, which nobody told us about.
                 let id = self.st.app_of(util::process_path(tray::window_pid(hwnd)).unwrap_or_default());
                 if !self.st.cfg.alerts.muted.contains(&id) {
+                    self.mark_alert(id.clone());
                     let app = self.st.app_name(&id);
                     self.toast(notify::Note { id: 0, app, aumid: id, title, body, at: util::now(), face: None, link: None, source: None, tray: icon, asks: false });
                 }

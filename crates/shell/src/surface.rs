@@ -442,6 +442,8 @@ pub enum Poke {
     Up,
     /// So many units high.
     Hop(f32),
+    /// Attention-grabbing macOS-style double-bounce (runs even in `Calm` style).
+    AlertHop(f32),
     Dip,
 }
 /// How far a hop goes when something opens, and when it only comes to the front.
@@ -869,6 +871,14 @@ impl Page {
             Poke::Hop(_) if cx.motion.hop().is_zero() => scale(&v, None, 1.0, cx.motion.bounce(), Duration::ZERO),
             // A smaller hop takes less time.
             Poke::Hop(high) => play::hop(&v, high * up, vert, cx.motion.hop().mul_f32((high / LEAP).sqrt().min(1.0))),
+            Poke::AlertHop(high) => {
+                let time = cx.motion.alert_hop();
+                if time.is_zero() {
+                    scale(&v, None, 1.0, cx.motion.bounce(), Duration::ZERO)
+                } else {
+                    play::alert_bounce(&v, high * up, vert, time)
+                }
+            }
             Poke::Dip => play::dip(&v, 7.0 * up, vert, cx.motion.bounce()),
         }
     }

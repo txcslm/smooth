@@ -229,6 +229,11 @@ impl Motion {
             self.time(520.0)
         }
     }
+    /// Attention-grabbing macOS-style double-bounce for unread notifications and flashing alerts.
+    /// Runs even in `Style::Calm` so alerts remain clearly visible; still respects `reduced`.
+    pub fn alert_hop(&self) -> Duration {
+        self.time(720.0)
+    }
     /// Light spreading from a click.
     pub fn bloom(&self) -> Duration {
         self.time(420.0)
@@ -331,5 +336,13 @@ mod tests {
         assert_eq!(m.panel().unwrap().overshoot(), 0.0);
         assert_eq!(m.emerge(1.0).unwrap().overshoot(), 0.0);
         assert!(m.hop().is_zero());
+    }
+
+    #[test]
+    fn alert_hop_runs_in_calm_but_respects_reduced() {
+        let calm = Motion { style: Style::Calm, speed: Speed::Relaxed, reduced: false };
+        assert!(!calm.alert_hop().is_zero());
+        let reduced = Motion { reduced: true, ..Default::default() };
+        assert!(reduced.alert_hop().is_zero());
     }
 }

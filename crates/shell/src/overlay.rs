@@ -889,13 +889,14 @@ impl Overlay {
         }
         let quiet = st.cfg.alerts.do_not_disturb || st.timer.as_ref().is_some_and(|t| t.focus && t.paused.is_none());
         let want_bounce = self.side != Side::Here && !self.kept_off && !quiet && !st.alerting_apps(self.m.id).is_empty();
+        let bounce_at = want_bounce.then(|| self.bounce_anchor(st)).flatten();
         match (self.bounce.as_mut(), want_bounce) {
             (Some(s), true) => {
-                let r = layout::bounce(st, cx.ctx, views::size(st, &sh, cx.ctx, &What::Bounce));
+                let r = layout::bounce(st, cx.ctx, views::size(st, &sh, cx.ctx, &What::Bounce), bounce_at);
                 note(s.update(&cx, &What::Bounce, r, dirty, motion.follow()));
             }
             (None, true) => {
-                let r = layout::bounce(st, cx.ctx, views::size(st, &sh, cx.ctx, &What::Bounce));
+                let r = layout::bounce(st, cx.ctx, views::size(st, &sh, cx.ctx, &What::Bounce), bounce_at);
                 let make = || -> Result<Surface> {
                     let s = Surface::new(&cx, &self.style, size, &What::Bounce, r, edge)?;
                     self.panels.Children()?.InsertAtTop(&s.glass.root)?;
@@ -1058,19 +1059,63 @@ impl Overlay {
             let _ = s.glass.settle();
         }
     }
-    /// Spring-hop the edge notification capsule away from the screen edge, like a macOS hidden dock icon.
+    /// Resting icon rect in the dock/tray for the first alerting app on this screen, so the
+    /// hidden-bar notification bounce appears right where that app lives in the taskbar.
+    fn bounce_anchor(&self, st: &State) -> Option<Rect> {
+        let apps = st.alerting_apps(self.m.id);
+        let first = apps.first()?;
+        if let Some(bar) = self.surface(Slot::Bar(Island::Apps)) {
+            let mut keys: Vec<String> = vec![first.clone()];
+            for t in st.tasks_on(self.m.id) {
+                if st.same_app(&t.id, first) {
+                    keys.push(t.id.clone());
+                    for &w in &t.windows {
+                        keys.push(st.icon_of(&t.id, w));
+                    }
+                }
+            }
+            if let Some(sp) = bar.page.out.sprites.iter().find(|s| {
+                !s.key.starts_with("dot:")
+                    && s.key != views::bar::START
+                    && (st.same_app(&s.key, first) || keys.iter().any(|k| k == &s.key))
+            }) {
+                return Some(sp.r.offset(bar.rect.x, bar.rect.y));
+            }
+        }
+        if let Some(tray) = self.surface(Slot::Bar(Island::Tray)) {
+            let name = st.app_name(first);
+            if let Some(sp) = tray.page.out.spots.iter().find(|s| !name.is_empty() && s.label.eq_ignore_ascii_case(&name)) {
+                return Some(sp.r.offset(tray.rect.x, tray.rect.y));
+            }
+            return Some(tray.rect);
+        }
+        if let Some(r) = self.island(Island::Apps) {
+            return Some(if st.cfg.bar.edge.vertical() {
+                rect(r.x, (r.bottom() - 28.0).max(r.y), r.w, 28.0)
+            } else {
+                rect((r.right() - 28.0).max(r.x), r.y, 28.0, r.h)
+            });
+        }
+        self.island(Island::Status)
+    }
+    /// Lively macOS-style double-bounce of the edge notification icon away from the screen edge.
     pub fn bounce_hop(&self, st: &State, motion: Motion) {
         let Some(s) = &self.bounce else { return };
-        let time = motion.hop();
+        let time = motion.alert_hop();
         if motion.reduced || time.is_zero() || !st.cfg.bar.hop {
             return;
         }
         let r = px(s.rect, self.scale);
         let vert = st.cfg.bar.edge.vertical();
         let dir = if st.cfg.bar.edge == Edge::Top { -1.0 } else { 1.0 };
-        let _ = s.glass.root.SetCenterPoint(Vector3 { X: r.cx(), Y: r.cy(), Z: 0.0 });
+        let (cx, cy) = match st.cfg.bar.edge {
+            Edge::Left => (r.x, r.cy()),
+            Edge::Bottom => (r.cx(), r.bottom()),
+            Edge::Top => (r.cx(), r.y),
+        };
+        let _ = s.glass.root.SetCenterPoint(Vector3 { X: cx, Y: cy, Z: 0.0 });
         if let Ok(v) = s.glass.root.cast::<Visual>() {
-            let _ = smooth_compose::play::hop(&v, 16.0 * self.scale * dir, vert, time);
+            let _ = smooth_compose::play::alert_bounce(&v, 22.0 * self.scale * dir, vert, time);
         }
     }
     /// Rebuild thumbnails only when their composition device has been lost.
