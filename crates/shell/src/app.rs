@@ -131,6 +131,10 @@ pub enum Tick {
     Start,
     /// Has a program done something about the click on its message?
     Answer,
+    /// Open the right-edge Stage Manager window strip after a brief edge dwell.
+    Stage,
+    /// Drive the mechanical flip-matrix animation on the always-visible corner clock.
+    ClockAnim,
 }
 
 struct TrayMenu {
@@ -740,7 +744,15 @@ impl App {
             Some(What::Widget(i)) => Some(*i),
             _ => None,
         };
-        if let Some(ms) = measure_every(self.shows(Island::meter), widget.is_some_and(Island::meter), self.game, self.looks) {
+        let corner = self.st.cfg.bar.corner_stats && self.visible && !self.game;
+        if corner && !self.waiting(Tick::ClockAnim) {
+            let now = Instant::now();
+            let ms = if self.st.clock_anim.active(now) && !self.motion.reduced { 28 } else { 250 };
+            self.after(Tick::ClockAnim, ms);
+        } else if !corner {
+            self.cancel(Tick::ClockAnim);
+        }
+        if let Some(ms) = measure_every(self.shows(Island::meter) || corner, widget.is_some_and(Island::meter), self.game, self.looks) {
             if !self.waiting(Tick::Stats) {
                 self.after(Tick::Stats, ms);
             }
@@ -808,6 +820,7 @@ impl App {
         let ends = [
             st.volume_until,
             st.keyboard_until,
+            st.hud.map(|h| h.1),
             st.song_until,
             st.light.map(|l| l.1),
             st.hint.as_ref().map(|h| h.until),
@@ -904,6 +917,10 @@ impl App {
             }
             Tick::Pill => {
                 let now = Instant::now();
+                if self.st.hud.is_some_and(|(_, until, _)| until <= now) {
+                    self.st.hud = None;
+                    self.dirty |= topic::KEYBOARD;
+                }
                 // A card stays while it is pointed at.
                 if let (Some(t), Some((_, Slot::Note, _))) = (&mut self.st.toast, self.hover) {
                     t.until = t.until.max(now + Duration::from_secs(1));
@@ -972,8 +989,40 @@ impl App {
                 }
             }
             Tick::Unhover => {
-                if self.soft {
+                if self.soft && self.shown.menu.is_none() {
                     self.close(false);
+                }
+            }
+            Tick::Stage => {
+                if self.shown.panel.is_none() && matches!(self.grab, crate::input::Grab::None) {
+                    if let Some(m) = self.screens.iter().find(|s| !self.covered.contains(&s.m.id) && self.at_right_edge(s)).map(|s| s.m.id) {
+                        self.windows();
+                        self.open_soft(What::Stage, m, smooth_core::Rect::default());
+                    }
+                }
+            }
+            Tick::ClockAnim => {
+                let now = Instant::now();
+                let secs = util::local_now();
+                let h24 = self.st.h24();
+                let changed = self.st.clock_anim.update(secs, h24, now);
+                let active = self.st.clock_anim.active(now) && !self.motion.reduced;
+                if changed || active {
+                    self.st.now = secs;
+                    self.st.clock_frame = now;
+                    self.dirty |= topic::CLOCK;
+                }
+                if self.st.cfg.bar.corner_stats && self.visible && !self.game {
+                    let next_ms = if active {
+                        28
+                    } else {
+                        // Sleep cleanly until the next second boundary.
+                        let sub = std::time::SystemTime::now()
+                            .duration_since(std::time::UNIX_EPOCH)
+                            .map_or(0, |d| d.subsec_millis() as u64);
+                        (1000 - sub).clamp(30, 1005)
+                    };
+                    self.later(Tick::ClockAnim, next_ms);
                 }
             }
             Tick::Reveal => {
@@ -1132,8 +1181,9 @@ impl App {
                 }
                 // Clicking anywhere else closes what is open. If it is on another screen, the keyboard has only gone there.
                 let here = |p: &Option<Panel>| p.as_ref().is_some_and(|p| self.screen(p.monitor).is_none_or(|s| s.input == h));
-                // What is in the middle of the screen is a window of its own, and stays next to the others.
-                if !on && !self.soft && here(&self.shown.panel) && !self.panel().is_some_and(in_the_middle) {
+                // Settings and Welcome stay open beside other windows; Switcher stays only while Alt is held.
+                let stays = matches!(self.panel(), Some(What::Settings(_) | What::Welcome(_))) || self.panel() == Some(&What::Switcher) && keys::SWITCHING.load(Relaxed);
+                if !on && !self.soft && here(&self.shown.panel) && !stays {
                     self.close(false);
                 } else if !on {
                     if here(&self.shown.menu) {
@@ -1352,12 +1402,18 @@ impl App {
     }
     fn typed_with(&mut self, now: keyboard::Now) {
         let was = std::mem::replace(&mut self.st.keyboard, now);
+        if let Some(l) = self.st.keyboard.layout() {
+            self.st.lang = (l.short.clone(), l.name.clone());
+        }
         let now = &self.st.keyboard;
         // Another window may well have another language. That is no news, only a change is.
-        if self.st.cfg.status.keyboard_pill && was.id != 0 && was.id != now.id && was.window == now.window {
+        if was.id != 0 && was.id != now.id && was.window == now.window {
             let name = now.layout().map_or(String::new(), |l| l.name.clone());
-            self.st.hush();
-            self.st.keyboard_until = Some(Instant::now() + Duration::from_millis(1500));
+            if self.st.cfg.status.keyboard_pill {
+                self.st.hush();
+                self.st.keyboard_until = Some(Instant::now() + Duration::from_millis(1500));
+            }
+            self.show_hud(HudKind::Lang, 1200);
             crate::uia::announce(self, &name);
         }
         if self.st.keyboard.refused {
@@ -1449,6 +1505,7 @@ impl App {
         }
         // The time goes to the browser, not to a profile that may be gone tomorrow.
         self.used.0 = self.st.owner.get(&h).map(|id| self.st.profile(id).map_or(id, |p| &p.app).clone()).unwrap_or_default();
+        self.check_layout(false);
     }
 
     fn track(&mut self, t: Option<media::Track>) {
@@ -1474,6 +1531,26 @@ impl App {
         self.lyrics();
         if self.st.track.is_none() && self.panel() == Some(&What::Player) {
             self.close(false);
+        }
+    }
+    /// Show the click-through macOS-style HUD on the active monitor.
+    pub fn show_hud(&mut self, kind: HudKind, ms: u64) {
+        if self.game {
+            return;
+        }
+        self.st.hud = Some((kind, Instant::now() + Duration::from_millis(ms), self.here()));
+        self.dirty |= topic::LANG;
+    }
+    /// Poll the foreground keyboard layout; show the floating HUD only on explicit hotkey switches.
+    pub fn check_layout(&mut self, show_hud: bool) {
+        let now = util::keyboard_layout();
+        if now.0.is_empty() || now == self.st.lang {
+            return;
+        }
+        self.st.lang = now;
+        self.dirty |= topic::LANG;
+        if show_hud {
+            self.show_hud(HudKind::Lang, 1200);
         }
     }
 
@@ -2127,9 +2204,8 @@ impl App {
         keys::CLIPS.store(on && clips, Relaxed);
         keys::SEARCH.store(g.search_key, Relaxed);
         keys::NOTES.store(on && self.st.cfg.home.notifications, Relaxed);
-        let locks = self.st.cfg.pill.changes;
-        keys::LOCKS.store(on && locks, Relaxed);
-        if win_only || alt_tab || on && (g.win_key || g.media_keys || clips || locks) {
+        keys::LOCKS.store(on, Relaxed);
+        if win_only || alt_tab || on && (g.win_key || g.media_keys || clips || self.st.cfg.pill.changes || true) {
             keys::start(self.link.post(Msg::Key));
         } else {
             keys::stop();
@@ -2393,6 +2469,13 @@ impl App {
                 self.after(Tick::Look, 400);
             }
         }
+        if let Some((w, Slot::Bar(_), _)) = self.hover {
+            if let Some(k) = self.screens.iter().position(|s| s.input == w) {
+                if self.screens[k].side != Side::Here || !self.near(&self.screens[k]) {
+                    self.point(k, None);
+                }
+            }
+        }
         let moved = std::mem::replace(&mut self.covered, covered) != self.covered;
         if self.game || changed || moved {
             self.leave_to_game();
@@ -2419,18 +2502,20 @@ impl App {
                 self.after(Tick::Look, 400);
             }
             let s = &self.screens[n];
-            let panel = self.shown.panel.as_ref().filter(|p| p.monitor == id).map(|p| in_the_middle(&p.what));
+            let panel = self.shown.panel.as_ref().filter(|p| p.monitor == id).map(|p| in_the_middle(&p.what) || p.what == What::Stage);
             let cargo = self.shown.cargo.as_ref().is_some_and(|c| s.concerns(c)) || self.taking.as_ref().is_some_and(|t| s.touches(t.size, t.at));
             let menu = self.shown.menu.as_ref().is_some_and(|p| p.monitor == id);
             // A screenshot preview can float above the pill while the other islands stay hidden.
             let shot = panel.is_some() && self.panel() == Some(&What::Shot);
             // Nor does the pill, while it is pointed at.
             let pointed = s.side == Side::Pill && matches!(self.hover, Some((w, Slot::Bar(Island::Pill), _)) if w == s.input);
+            let hud = !full && self.st.hud.is_some_and(|(_, t, m)| t > Instant::now() && m == id);
+            let corner = !full && !self.game && self.st.cfg.bar.corner_stats && id == self.st.main;
             let side = Side::of(Scene {
                 away,
                 revealed: self.revealed == Some(id),
                 used: panel == Some(false) && !shot || panel.is_none() && menu,
-                middle: panel == Some(true) || cargo || s.card(&self.st).is_some() || self.shown.picker.as_ref().is_some_and(|p| p.monitor == id),
+                middle: panel == Some(true) || cargo || hud || corner || s.card(&self.st).is_some() || self.shown.picker.as_ref().is_some_and(|p| p.monitor == id),
                 news: pointed || shot || self.news(id, full),
             });
             if s.side != side {
@@ -2469,15 +2554,28 @@ impl App {
     /// How far the pointer is from the edge the bar is at, if it is on that screen.
     pub fn depth(&self, s: &Overlay) -> Option<i32> {
         let (x, y) = self.pointer();
-        (util::monitor_at(x, y) == s.m.id).then_some(if self.st.cfg.bar.edge == Edge::Bottom { s.m.y + s.m.h - y } else { y - s.m.y })
+        (util::monitor_at(x, y) == s.m.id).then_some(match self.st.cfg.bar.edge {
+            Edge::Bottom => s.m.y + s.m.h - y,
+            Edge::Top => y - s.m.y,
+            Edge::Left => x - s.m.x,
+        })
     }
     /// Where along the bar the pointer is, if it is on that screen.
     fn along(&self, s: &Overlay) -> Option<f32> {
         let (x, y) = self.pointer();
-        (util::monitor_at(x, y) == s.m.id).then(|| s.point(x - s.m.x, 0).0)
+        (util::monitor_at(x, y) == s.m.id).then(|| if self.st.cfg.bar.edge.vertical() { s.point(0, y - s.m.y).1 } else { s.point(x - s.m.x, 0).0 })
     }
     pub fn at_edge(&self, s: &Overlay) -> bool {
-        self.depth(s).is_some_and(|d| (d as f32) <= (6.0 * s.scale).max(4.0)) && !s.spares(self.pointer().0)
+        let reach = if self.st.cfg.bar.edge.vertical() { (12.0 * s.scale).max(6.0) } else { (6.0 * s.scale).max(4.0) };
+        self.depth(s).is_some_and(|d| (d as f32) <= reach) && !s.spares(self.pointer().0)
+    }
+    /// Pointer is touching the right edge of `s` (below the top-right window close-button safe zone).
+    pub fn at_right_edge(&self, s: &Overlay) -> bool {
+        if !self.st.cfg.bar.right_stage {
+            return false;
+        }
+        let (x, y) = self.pointer();
+        util::monitor_at(x, y) == s.m.id && (s.m.x + s.m.w - x) as f32 <= (12.0 * s.scale).max(6.0) && (y - s.m.y) as f32 >= 48.0 * s.scale
     }
     fn near(&self, s: &Overlay) -> bool {
         self.depth(s).is_some_and(|d| (d as f32) < (72.0 + self.st.cfg.bar.distance) * s.scale)
@@ -2588,7 +2686,7 @@ impl App {
         self.dirty |= topic::VIEW;
         // A game can keep recentering the pointer until it loses foreground focus.
         let switcher = what == What::Switcher;
-        if !self.run.hands_off && (!switcher || self.game || wins::fullscreen(wins::foreground()).is_some() || win::cursor_confined()) {
+        if !self.run.hands_off && (!switcher || !keys::SWITCHING.load(Relaxed) || self.game || wins::fullscreen(wins::foreground()).is_some() || win::cursor_confined()) {
             if let Some(h) = self.screen(monitor).map(|s| s.input) {
                 let front = wins::foreground();
                 if front != h {

@@ -17,7 +17,12 @@ macro_rules! choice {
     };
 }
 
-choice!(Edge { Bottom, Top });
+choice!(Edge { Bottom, Top, Left });
+impl Edge {
+    pub fn vertical(self) -> bool {
+        matches!(self, Edge::Left)
+    }
+}
 choice!(
     /// Which open apps the bar of a screen shows, when there is one on every screen. `MainAndOwn`: all of them on the
     /// main one, elsewhere those with a window there. `Own`: on each those with a window there; pins stay on the main one.
@@ -443,6 +448,7 @@ pub struct Look {
     pub marquee: bool,
     pub saving: Saving,
     pub album_colour: bool,
+    pub ascii: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -500,6 +506,10 @@ pub struct Bar {
     /// Show a window whole while pointing at its preview.
     pub peek: bool,
     pub meters: Meters,
+    /// Quiet always-visible Braille CPU/RAM monitor and animated ASCII clock in the bottom-right corner.
+    pub corner_stats: bool,
+    /// Right-edge live window strip (hover right edge to switch or close windows).
+    pub right_stage: bool,
     pub disk: DiskShows,
     /// Which drive the disk island is about, by its letter. Empty is the first one, `all` all of them together.
     pub drive: String,
@@ -1049,6 +1059,7 @@ impl Default for Look {
             saving: Saving::Windows,
             marquee: true,
             album_colour: true,
+            ascii: false,
         }
     }
 }
@@ -1089,6 +1100,8 @@ impl Default for Bar {
             previews: Previews::Always,
             peek: false,
             meters: Meters::Full,
+            corner_stats: false,
+            right_stage: false,
             disk: DiskShows::Free,
             drive: String::new(),
             adapter: String::new(),
@@ -1748,5 +1761,16 @@ mod tests {
             assert_eq!(["0", "35.4", "-3", "1000.0", "nan", "\"dark\""].map(of), [0.0, 35.0, 0.0, 100.0, 100.0, 100.0]);
         }
         assert_eq!(Config::parse("[look]\naccent = \"windows\"\n").look.accent, "windows");
+    }
+    #[test]
+    fn left_edge_round_trips_and_is_vertical() {
+        let c = Config::parse("[bar]\nedge = \"left\"\n");
+        assert_eq!(c.bar.edge, Edge::Left);
+        assert!(c.bar.edge.vertical());
+        assert!(!Edge::Bottom.vertical());
+        assert!(!Edge::Top.vertical());
+        let saved = toml::to_string_pretty(&c).unwrap();
+        assert!(saved.contains("edge = \"left\""), "{saved}");
+        assert_eq!(Config::parse(&saved), c);
     }
 }

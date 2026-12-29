@@ -69,6 +69,7 @@ pub fn draw(ui: &mut Ui) {
             ui.out.ring = Some((r, 16.0));
         }
         let s = ui.spot(r, &win.title, 16.0, Act::Window(*hwnd));
+        s.alt = Act::Open(What::Menu(Menu::Window(*hwnd, win.pid)));
         s.role = Role::Radio(on);
         // Where pointing does not choose, it still has to show what a click would hit.
         s.glow = st.cfg.switcher.by_click.then_some(16.0);
@@ -76,7 +77,7 @@ pub fn draw(ui: &mut Ui) {
         ui.picture(&IconRef::App(id.clone()), t.cut_left(18.0).center(17.0, 17.0));
         t.cut_left(7.0);
         if st.pointed == Some(*hwnd) {
-            close = Some((t.cut_right(24.0).center(24.0, 24.0), format!("{} {}", tr("Close"), win.title), *hwnd));
+            close = Some((t.cut_right(24.0).center(24.0, 24.0), format!("{} {}", tr("Close"), win.title), *hwnd, win.pid));
         } else if i < 9 {
             ui.center(&(i + 1).to_string(), t.cut_right(18.0), 11.0, 600, c.faint);
         }
@@ -90,8 +91,8 @@ pub fn draw(ui: &mut Ui) {
         ui.out.thumbs.push((*hwnd, shot));
     }
     // Behind all the others, which keep their numbers while the pointer goes from one to the next.
-    if let Some((r, label, hwnd)) = close {
-        ui.icon_button(r, g::CLOSE, &label, Act::CloseWindow(hwnd));
+    if let Some((r, label, hwnd, pid)) = close {
+        ui.icon_button(r, g::CLOSE, &label, Act::CloseWindow(hwnd)).alt = Act::Open(What::Menu(Menu::Window(hwnd, pid)));
     }
 }
 

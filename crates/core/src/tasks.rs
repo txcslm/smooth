@@ -345,7 +345,7 @@ pub fn mend(pins: &[String], shortcuts: &[Shortcut], apps: &[(&str, &str)], shar
     let mut out: Vec<String> = vec![];
     for p in pins {
         let id = mend_pin(p, shortcuts, apps, shared);
-        if !out.contains(&id) {
+        if !id.is_empty() && !out.contains(&id) {
             out.push(id);
         }
     }
@@ -355,12 +355,12 @@ pub fn mend(pins: &[String], shortcuts: &[Shortcut], apps: &[(&str, &str)], shar
 pub fn mend_pin(p: &str, shortcuts: &[Shortcut], apps: &[(&str, &str)], shared: &[&str]) -> String {
     let known = apps.iter().any(|a| a.0 == p);
     let shortcut = shortcuts.iter().find(|s| s.id == p);
-    let exe = if p.contains(":\\") { p } else { shortcut.map_or("", |s| &s.program) };
+    let exe = if p.contains(":\\") { p } else { shortcut.map(|s| s.program.as_str()).filter(|s| s.contains(":\\")).unwrap_or("") };
     let app = if known { None } else { match_window("", exe, "", "", apps, shared) };
     match app {
         Some(i) => apps[i].0,
         None if known || apps.is_empty() => p,
-        None if exe.is_empty() => shortcut.map_or(p, |s| &s.file),
+        None if exe.is_empty() => shortcut.map(|s| s.file.as_str()).filter(|f| !f.is_empty()).unwrap_or(p),
         None => exe,
     }
     .to_string()
@@ -649,6 +649,16 @@ mod tests {
         assert_eq!(good, s(&["Edge", "Steam", "Vpn", "Gone", r"C:\other.exe", r"D:\only.exe"]));
         assert_eq!(mend(&good, &shortcuts, &apps, &[]), good);
         assert_eq!(mend(&pins, &shortcuts, &[], &[]), pins, "before the apps are known");
+    }
+    #[test]
+    fn mend_never_turns_pins_into_empty_or_localized_names() {
+        let apps = [("Edge", r"C:\Edge\msedge.exe")];
+        let shortcuts = [
+            Shortcut { id: "Microsoft.Windows.DevHome_8wekyb3d8bbwe!App".into(), program: String::new(), file: String::new() },
+            Shortcut { id: "Microsoft.Windows.Explorer".into(), program: "Проводник".into(), file: r"C:\Pins\File Explorer.lnk".into() },
+        ];
+        let pins = s(&["Microsoft.Windows.DevHome_8wekyb3d8bbwe!App", "Microsoft.Windows.Explorer"]);
+        assert_eq!(mend(&pins, &shortcuts, &apps, &[]), s(&["Microsoft.Windows.DevHome_8wekyb3d8bbwe!App", r"C:\Pins\File Explorer.lnk"]));
     }
     #[test]
     fn profiles_of_a_browser_stay_apart() {

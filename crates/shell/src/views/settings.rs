@@ -337,6 +337,7 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "look.marquee",
             "look.saving",
             "look.album_colour",
+            "look.ascii",
         ],
         Page::Bar => &[
             "bar.edge",
@@ -344,6 +345,8 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "bar.screens",
             "bar.apps_on",
             "bar.floating_panels",
+            "bar.corner_stats",
+            "bar.right_stage",
             "bar.hide",
             "bar.edge_glow",
             "bar.line",
@@ -572,6 +575,7 @@ fn look(l: &mut List) {
     let font = Some(cfg.look.font.as_str()).filter(|f| !f.is_empty()).unwrap_or(tr("Like Windows"));
     let wide = l.ui.p.measure(font, 13.0, 600).max(100.0);
     l.select(tr("Typeface"), "", font, wide, Menu::Fonts);
+    l.toggle(tr("ASCII style"), tr("Editorial typographic marks, hairline dividers and ASCII meters"), cfg.look.ascii, |c| c.look.ascii ^= true);
     l.section(tr("Motion"));
     l.pick(tr("Animations"), "", picks!(cfg.look.animations, look.animations; tr("Like Windows") => Animations::Windows, tr("On") => Animations::On, tr("Off") => Animations::Off));
     if !st.moves() {
@@ -635,7 +639,7 @@ fn bar(l: &mut List) {
         return;
     }
     l.section(tr("Position"));
-    l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top));
+    l.pick(tr("Place on the screen"), "", picks!(cfg.bar.edge, bar.edge; tr("Bottom") => Edge::Bottom, tr("Top") => Edge::Top, tr("Left") => Edge::Left));
     l.amount(tr("Distance from the edge"), &format!("{} px", cfg.bar.distance as u32), cfg.bar.distance / Bar::DISTANCE_MAX, Slide::Distance);
     l.toggle(tr("On every screen"), "", cfg.bar.all_screens, |c| c.bar.all_screens ^= true);
     if cfg.bar.all_screens {
@@ -645,6 +649,8 @@ fn bar(l: &mut List) {
             picks!(cfg.bar.apps_on, bar.apps_on; tr("All") => AppsOn::Everywhere, tr("All on main") => AppsOn::MainAndOwn, tr("Only its own") => AppsOn::Own),
         );
     }
+    l.toggle(tr("Corner monitor"), tr("Quiet Braille CPU and RAM load in the bottom-right corner"), cfg.bar.corner_stats, |c| c.bar.corner_stats ^= true);
+    l.toggle(tr("Right window strip"), tr("Hover the right edge to switch or close open windows"), cfg.bar.right_stage, |c| c.bar.right_stage ^= true);
     hiding(l, cfg.bar.hide, |h| Rc::new(move |c: &mut Config| c.bar.hide = h));
     if cfg.bar.hide == Hide::Never {
         l.toggle(tr("Keep space for the bar"), tr("Maximised windows end above it"), cfg.bar.reserve_space, |c| c.bar.reserve_space ^= true);

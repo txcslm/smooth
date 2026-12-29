@@ -382,17 +382,20 @@ pub fn icon(id: &str, px: i32, light: bool) -> Option<Pixels> {
     if let Some(p) = bare(id, px, light) {
         return Some(image::trim(p));
     }
-    unsafe {
-        let it = item(id).ok()?;
-        if let Some(p) = drawn(&it, px) {
-            return Some(image::trim(p));
+    let from_item = |target: &str| -> Option<Pixels> {
+        unsafe {
+            let it = item(target).ok()?;
+            if let Some(p) = drawn(&it, px) {
+                return Some(image::trim(p));
+            }
+            let f: IShellItemImageFactory = it.cast().ok()?;
+            let b = f.GetImage(SIZE { cx: px, cy: px }, SIIGBF_ICONONLY).ok()?;
+            let p = image::from_hbitmap(b);
+            let _ = DeleteObject(b.into());
+            p.map(image::trim)
         }
-        let f: IShellItemImageFactory = it.cast().ok()?;
-        let b = f.GetImage(SIZE { cx: px, cy: px }, SIIGBF_ICONONLY).ok()?;
-        let p = image::from_hbitmap(b);
-        let _ = DeleteObject(b.into());
-        p.map(image::trim)
-    }
+    };
+    from_item(id).or_else(|| id.eq_ignore_ascii_case(EXPLORER).then(|| from_item(&crate::util::explorer())).flatten())
 }
 /// Is there an icon in this program, or in what a shortcut names? Some only give one to their windows.
 pub fn has_icon(path: &str) -> bool {
@@ -630,8 +633,11 @@ fn pin(list: &[u8]) -> Option<Shortcut> {
     shortcut_of(&unsafe { SHCreateItemFromIDList(list.as_ptr() as *const ITEMIDLIST) }.ok()?)
 }
 fn shortcut_of(i: &IShellItem2) -> Option<Shortcut> {
-    let target = prop(i, &PKEY_Link_TargetParsingPath);
+    let mut target = prop(i, &PKEY_Link_TargetParsingPath);
     let mut id = prop(i, &PKEY_AppUserModel_ID);
+    if id.eq_ignore_ascii_case(EXPLORER) && !target.contains(":\\") {
+        target = crate::util::explorer();
+    }
     if id.is_empty() {
         id = target.clone();
     }

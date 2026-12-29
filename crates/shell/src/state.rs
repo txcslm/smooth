@@ -45,6 +45,8 @@ pub enum What {
     /// A new version, and what is new in it.
     Update,
     Switcher,
+    /// Right-edge hover window strip (Stage Manager style).
+    Stage,
     Quick(Quick),
     Widget(Island),
     Weather,
@@ -56,8 +58,67 @@ pub enum What {
     Tip(String),
     /// A notification on a card in a corner of the screen.
     Note,
+    Hud,
+    CornerStats,
     Settings(Page),
     Welcome(u8),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum HudKind {
+    Lang,
+    Caps(bool),
+    Mic(bool),
+}
+
+/// Per-digit mechanical flip-matrix animation state for the always-visible ASCII clock `[H1, H2, M1, M2, S1, S2]`.
+#[derive(Clone, Copy, Debug)]
+pub struct ClockAnim {
+    pub prev: [u8; 6],
+    pub curr: [u8; 6],
+    pub at: [Option<Instant>; 6],
+}
+impl ClockAnim {
+    pub const FLIP_MS: u64 = 460;
+    pub fn digits(local_secs: i64, h24: bool) -> [u8; 6] {
+        let day_secs = local_secs.rem_euclid(86_400);
+        let mut h = (day_secs / 3600) as u8;
+        if !h24 {
+            h %= 12;
+            if h == 0 {
+                h = 12;
+            }
+        }
+        let m = ((day_secs % 3600) / 60) as u8;
+        let s = (day_secs % 60) as u8;
+        [h / 10, h % 10, m / 10, m % 10, s / 10, s % 10]
+    }
+    pub fn new(local_secs: i64, h24: bool, now: Instant) -> Self {
+        let d = Self::digits(local_secs, h24);
+        Self { prev: [0; 6], curr: d, at: [Some(now); 6] }
+    }
+    pub fn update(&mut self, local_secs: i64, h24: bool, now: Instant) -> bool {
+        let d = Self::digits(local_secs, h24);
+        let mut changed = false;
+        for i in 0..6 {
+            if d[i] != self.curr[i] {
+                self.prev[i] = self.curr[i];
+                self.curr[i] = d[i];
+                self.at[i] = Some(now);
+                changed = true;
+            }
+        }
+        changed
+    }
+    pub fn progress(&self, slot: usize, now: Instant) -> Option<f32> {
+        let start = self.at[slot]?;
+        let ms = now.saturating_duration_since(start).as_secs_f32() * 1000.0;
+        let t = ms / Self::FLIP_MS as f32;
+        (t < 1.0).then_some(t.clamp(0.0, 1.0))
+    }
+    pub fn active(&self, now: Instant) -> bool {
+        (0..6).any(|i| self.progress(i, now).is_some())
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -116,6 +177,8 @@ pub enum Menu {
     /// One from the list of those that take the most, and the question before it is ended. The list may look different by then.
     Program(os::stats::Process),
     End(os::stats::Process),
+    /// A window in Alt+Tab or right-edge Stage: hwnd and process id.
+    Window(isize, u32),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -586,6 +649,8 @@ pub struct State {
     pub accent: Color,
     /// Local time in seconds.
     pub now: i64,
+    pub clock_anim: ClockAnim,
+    pub clock_frame: Instant,
     pub user: String,
     /// The typefaces there are, as of when the list was opened.
     pub fonts: Vec<String>,
@@ -681,6 +746,9 @@ pub struct State {
     pub keys: Option<Keys>,
     /// How bright the panel is in percent, if Windows tells.
     pub bright: Option<u8>,
+    pub lang: (String, String),
+    /// Active click-through macOS-style HUD: `(kind, expires_at, monitor_id)`.
+    pub hud: Option<(HudKind, Instant, isize)>,
     pub tray: Vec<os::tray::Icon>,
     pub tray_drag: Option<TrayDrag>,
 
@@ -805,6 +873,12 @@ impl State {
     pub fn new(cfg: Config, look: os::util::SystemLook) -> State {
         let accent = smooth_core::color::rgb(0x7aa2f7);
         let now = os::util::local_now();
+        let h24 = match cfg.general.clock {
+            smooth_core::config::Clock::Auto => look.h24,
+            smooth_core::config::Clock::H24 => true,
+            smooth_core::config::Clock::H12 => false,
+        };
+        let frame = Instant::now();
         State {
             pal: Palette::new(true, accent, cfg.look.tint),
             cfg,
@@ -812,6 +886,8 @@ impl State {
             contrast: None,
             accent,
             now,
+            clock_anim: ClockAnim::new(now, h24, frame),
+            clock_frame: frame,
             user: String::new(),
             fonts: vec![],
             user_picture: None,
@@ -876,6 +952,8 @@ impl State {
             hint: None,
             keys: None,
             bright: None,
+            lang: os::util::keyboard_layout(),
+            hud: None,
             tray: vec![],
             tray_drag: None,
             weather: None,

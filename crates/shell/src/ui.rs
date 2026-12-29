@@ -205,11 +205,13 @@ pub enum Drawn {
     Mark,
     /// The same as four plain squares.
     Squares,
+    /// Editorial ASCII asterism mark (`※`) of Start.
+    AsciiMark,
 }
 impl Drawn {
     /// Whether it is the sign of Start, which turns while that is open.
     pub fn turns(&self) -> bool {
-        matches!(self, Drawn::Mark | Drawn::Squares)
+        matches!(self, Drawn::Mark | Drawn::Squares | Drawn::AsciiMark)
     }
 }
 impl PartialEq for Drawn {
@@ -218,7 +220,7 @@ impl PartialEq for Drawn {
             (Drawn::Icon(a, x), Drawn::Icon(b, y)) => Rc::ptr_eq(a, b) && x == y,
             (Drawn::Letter(a), Drawn::Letter(b)) => a == b,
             (Drawn::Dot(a), Drawn::Dot(b)) => a == b,
-            (Drawn::Mark, Drawn::Mark) | (Drawn::Squares, Drawn::Squares) => true,
+            (Drawn::Mark, Drawn::Mark) | (Drawn::Squares, Drawn::Squares) | (Drawn::AsciiMark, Drawn::AsciiMark) => true,
             _ => false,
         }
     }
@@ -416,17 +418,21 @@ impl<'a, 'p> Ui<'a, 'p> {
     }
     pub fn field(&mut self, r: Rect, f: Field, placeholder: &str, glyph: Option<char>, size: f32) {
         let on = self.st.field == Some(f);
-        let q = (r.h / 2.0).min(14.0);
-        self.plate(r, q, if on { self.c.raised } else { self.c.well });
+        let rad = if self.st.cfg.look.ascii { 8.0 } else { (r.h / 2.0).min(14.0) };
+        self.plate(r, rad, if on { self.c.raised } else { self.c.well });
         if on && self.c.edge.is_some() {
-            self.chosen(r, q, 0.0);
+            self.chosen(r, rad, 0.0);
         }
         let mut a = r.inset(14.0, 0.0);
         if let Some(gl) = glyph {
-            self.p.icon(gl, a.cut_left(18.0), 15.0, self.c.dim);
+            if self.st.cfg.look.ascii && gl == g::SEARCH {
+                self.center("›", a.cut_left(18.0), 17.0, 600, self.c.accent);
+            } else {
+                self.p.icon(gl, a.cut_left(18.0), 15.0, self.c.dim);
+            }
             a.cut_left(8.0);
         }
-        let s = self.spot(r, placeholder, 14.0, Act::Field(f));
+        let s = self.spot(r, placeholder, rad, Act::Field(f));
         s.role = Role::Field;
         s.glow = None;
         // A plus adds what was typed, like Enter. An input method has to finish its word first.
@@ -559,6 +565,9 @@ pub fn draw_sprite(p: &Painter, c: &Palette, d: &Drawn, r: Rect) {
         Drawn::Icon(b, o) => p.image_fit(b, r, *o),
         Drawn::Letter(n) => letter(p, c, n, r),
         Drawn::Dot(col) => p.fill(r, r.h / 2.0, *col),
+        Drawn::AsciiMark => {
+            p.text("※", r, Ui::style(r.h * 0.78, 500, c.accent, Align::Center));
+        }
         // Four drops around a point, or four squares.
         Drawn::Mark | Drawn::Squares => {
             for (dx, dy) in [(-1.0, -1.0), (1.0, -1.0), (-1.0, 1.0), (1.0, 1.0)] {

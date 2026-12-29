@@ -41,6 +41,8 @@ pub enum Key {
     Language,
     /// Caps Lock, or Num Lock with `true`, was pressed and is on from now, or off.
     Lock(bool, bool),
+    /// Win+Shift+M: toggle global microphone mute.
+    MicMute,
     /// A shortcut that belongs to Windows, but Windows did not get to see it. With Shift?
     Native(u16, bool),
 }
@@ -349,6 +351,8 @@ impl Machine {
                     0x42 if !self.shift => Some(Key::Tray),
                     0x58 if !self.shift => Some(Key::System),
                     0x4E if on.notes && !self.shift => Some(Key::Notifications),
+                    // Win+Shift+M: global microphone mute.
+                    0x4D if self.shift => Some(Key::MicMute),
                     // Win+Shift+S is a screenshot and stays with Windows.
                     0x53 | 0x51 if on.search && !self.shift => Some(Key::Search),
                     _ => None,

@@ -10,10 +10,10 @@ use std::cmp::Ordering;
 
 pub const GAP: f32 = 8.0;
 /// How far panels stay from the edges of the screen at least.
-const MARGIN: f32 = 8.0;
-/// How high the strip is that is kept free for the bar.
+pub const MARGIN: f32 = 8.0;
+/// How deep the strip is that is kept free for the bar.
 pub fn strip(st: &State) -> f32 {
-    st.cfg.bar.distance + bar::PILL_H + 4.0
+    st.cfg.bar.distance + if st.cfg.bar.edge.vertical() { bar::BAR_W } else { bar::PILL_H } + 4.0
 }
 
 /// Are there apps the bar of a screen has no room for?
@@ -29,6 +29,9 @@ pub fn sink(st: &State) -> f32 {
 /// Places in units of the interface, on a screen of `w`×`h` such units, from left to right. Fills in `ctx.apps`.
 /// `grown`: an island that has turned into a panel of that size; the others make room for it.
 pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f32, f32))>) -> Vec<(Island, Rect)> {
+    if st.cfg.bar.edge.vertical() {
+        return islands_v(st, sh, ctx);
+    }
     let bar = &st.cfg.bar;
     let margin = bar.distance;
     let order: Vec<_> = st.islands_on(ctx.monitor).collect();
@@ -93,12 +96,51 @@ pub fn islands(st: &State, sh: &Shared, ctx: &mut Ctx, grown: Option<(Island, (f
     placed.into_iter().map(place).collect()
 }
 
+fn islands_v(st: &State, sh: &Shared, ctx: &mut Ctx) -> Vec<(Island, Rect)> {
+    let bar = &st.cfg.bar;
+    let margin = bar.distance;
+    let order: Vec<_> = st.islands_on(ctx.monitor).collect();
+    let at = |i: Island| order.iter().position(|o| *o == i).unwrap_or(0);
+    let from_pill = |i: Island| at(i).abs_diff(at(Island::Pill));
+    let mut items: Vec<_> = order.iter().map(|i| Item { kind: *i, w: if *i == Island::Apps { 0.0 } else { bar::size(st, sh, *ctx, *i).1 } }).collect();
+    items.retain(|i| i.kind != Island::Tray || i.w > 0.0);
+    if st.pill_away(ctx.monitor) {
+        items.retain(|i| i.kind != Island::Pill);
+    }
+    let always = if bar.recycle_bin { 2.0 } else { 1.0 } * bar::SLOT;
+    let n = st.tasks_on(ctx.monitor).len();
+    loop {
+        let others: f32 = items.iter().filter(|i| i.kind != Island::Apps).map(|i| i.w + GAP).sum();
+        let (least, room) = (10.0 + always, ctx.h - margin * 2.0 - others);
+        ctx.apps = fit_apps(n, bar::SLOT, least, room);
+        if ctx.apps >= n.min(4) && room >= least {
+            break;
+        }
+        let Some(out) = items.iter().map(|i| i.kind).filter(|i| !i.fixed()).max_by_key(|i| from_pill(*i)) else { break };
+        items.retain(|i| i.kind != out);
+    }
+    for i in items.iter_mut().filter(|i| i.kind == Island::Apps) {
+        i.w = bar::size(st, sh, *ctx, Island::Apps).1;
+    }
+    let placed = rows([&[], &items, &[]], ctx.h, GAP, margin);
+    placed
+        .into_iter()
+        .map(|p| {
+            let w = if p.kind == Island::Pill && bar::pill_wide(st, ctx.monitor) { bar::size(st, sh, *ctx, Island::Pill).0 } else { bar::BAR_W };
+            (p.kind, rect(margin, p.x, w, p.w))
+        })
+        .collect()
+}
+
 /// How far from the edge a floating panel starts. Keeps the whole row clear, even when a notification makes the pill taller.
 fn inset(st: &State, monitor: isize) -> f32 {
     st.cfg.bar.distance + bar::pill_height(st, monitor) + if st.cfg.bar.magnify { 16.0 } else { 10.0 }
 }
 /// How tall a panel of an island can be.
 pub fn room(st: &State, ctx: Ctx) -> f32 {
+    if st.cfg.bar.edge.vertical() {
+        return ctx.h - 2.0 * MARGIN;
+    }
     ctx.h - if st.cfg.bar.floating_panels { inset(st, ctx.monitor) + MARGIN } else { 24.0 }
 }
 /// The same island expands in place or anchors the floating widget.
@@ -141,6 +183,14 @@ pub fn hold(st: &State, ctx: Ctx, places: &mut Vec<(Island, Rect)>, i: Island, x
 }
 
 pub fn popover(st: &State, ctx: Ctx, from: Rect, size: (f32, f32)) -> Rect {
+    if st.cfg.bar.edge.vertical() {
+        let gap = if st.cfg.bar.magnify { 16.0 } else { 10.0 };
+        let inset = st.cfg.bar.distance + bar::BAR_W + gap;
+        let w = size.0.min((ctx.w - inset - MARGIN).max(1.0));
+        let h = size.1.min((ctx.h - 2.0 * MARGIN).max(1.0));
+        let y = (from.cy() - h / 2.0).clamp(MARGIN, (ctx.h - h - MARGIN).max(MARGIN));
+        return rect(inset, y, w, h);
+    }
     let inset = inset(st, ctx.monitor);
     let w = size.0.min((ctx.w - 2.0 * MARGIN).max(1.0));
     let h = size.1.min((ctx.h - inset - MARGIN).max(1.0));
@@ -151,6 +201,11 @@ pub fn popover(st: &State, ctx: Ctx, from: Rect, size: (f32, f32)) -> Rect {
 
 /// A panel of size `s` that floats next to `from`, away from the edge.
 pub fn above(st: &State, ctx: Ctx, from: Rect, s: (f32, f32), gap: f32) -> Rect {
+    if st.cfg.bar.edge.vertical() {
+        let x = from.right().max(MARGIN + bar::BAR_W - 3.0) + gap;
+        let y = (from.cy() - s.1 / 2.0).clamp(MARGIN, (ctx.h - s.1 - MARGIN).max(MARGIN));
+        return rect(x.clamp(MARGIN, (ctx.w - s.0 - MARGIN).max(MARGIN)), y, s.0, s.1);
+    }
     let x = (from.cx() - s.0 / 2.0).clamp(MARGIN, (ctx.w - s.0 - MARGIN).max(MARGIN));
     let pill = st.cfg.bar.distance + bar::PILL_H;
     let y = if st.cfg.bar.edge == Edge::Bottom { from.y.min(ctx.h - pill + 3.0) - gap - s.1 } else { from.bottom().max(pill - 3.0) + gap };
@@ -158,7 +213,16 @@ pub fn above(st: &State, ctx: Ctx, from: Rect, s: (f32, f32), gap: f32) -> Rect 
 }
 /// A menu at a point: beside the pointer, or next to the bar, never off the screen.
 pub fn at(st: &State, ctx: Ctx, x: f32, y: f32, s: (f32, f32)) -> Rect {
-    let (bottom, strip) = (st.cfg.bar.edge == Edge::Bottom, strip(st));
+    let strip = strip(st);
+    if st.cfg.bar.edge.vertical() {
+        if x < strip {
+            return above(st, ctx, rect(strip, y, 0.0, 0.0), s, 4.0);
+        }
+        let left = if x + s.0 > ctx.w - MARGIN { x - s.0 } else { x };
+        let top = if y + s.1 > ctx.h - MARGIN { y - s.1 } else { y };
+        return rect(left.clamp(MARGIN, (ctx.w - s.0 - MARGIN).max(MARGIN)), top.clamp(MARGIN, (ctx.h - s.1 - MARGIN).max(MARGIN)), s.0, s.1);
+    }
+    let bottom = st.cfg.bar.edge == Edge::Bottom;
     if if bottom { y > ctx.h - strip } else { y < strip } {
         return above(st, ctx, rect(x, if bottom { ctx.h - strip } else { strip }, 0.0, 0.0), s, 4.0);
     }
@@ -173,8 +237,9 @@ pub fn follow_island(x: f32, was: Rect, is: Rect) -> f32 {
 pub fn corner(st: &State, ctx: Ctx, c: Corner, s: (f32, f32)) -> Rect {
     let left = matches!(c, Corner::TopLeft | Corner::BottomLeft);
     let top = matches!(c, Corner::TopLeft | Corner::TopRight);
-    let far = if top == (st.cfg.bar.edge == Edge::Top) { strip(st) + MARGIN } else { MARGIN };
-    rect(if left { MARGIN } else { ctx.w - s.0 - MARGIN }, if top { far } else { ctx.h - s.1 - far }, s.0, s.1)
+    let side_x = if left && st.cfg.bar.edge.vertical() { strip(st) + MARGIN } else { MARGIN };
+    let far = if !st.cfg.bar.edge.vertical() && top == (st.cfg.bar.edge == Edge::Top) { strip(st) + MARGIN } else { MARGIN };
+    rect(if left { side_x } else { ctx.w - s.0 - MARGIN }, if top { far } else { ctx.h - s.1 - far }, s.0, s.1)
 }
 pub fn middle(ctx: Ctx, s: (f32, f32)) -> Rect {
     rect(((ctx.w - s.0) / 2.0).round(), ((ctx.h - s.1) / 2.0 - 12.0).max(MARGIN).round(), s.0, s.1)
@@ -185,6 +250,21 @@ pub fn aside(ctx: Ctx, s: (f32, f32), by: (f32, f32)) -> (Rect, (f32, f32)) {
     let within = |at: f32, room: f32| at.clamp(MARGIN, (room - MARGIN).max(MARGIN)).round();
     let (x, y) = (within(m.x + by.0, ctx.w - m.w), within(m.y + by.1, ctx.h - m.h));
     (rect(x, y, m.w, m.h), (x - m.x, y - m.y))
+}
+/// Lower-center macOS-style HUD position (never covers typing at the middle of the screen).
+pub fn hud(ctx: Ctx, s: (f32, f32)) -> Rect {
+    let y = (ctx.h * 0.78 - s.1 / 2.0).clamp(MARGIN, (ctx.h - s.1 - MARGIN).max(MARGIN));
+    rect(((ctx.w - s.0) / 2.0).round(), y.round(), s.0, s.1)
+}
+/// Quiet bottom-right corner position for the always-visible Braille CPU/RAM & ASCII clock monitor.
+pub fn corner_stats(ctx: Ctx, s: (f32, f32)) -> Rect {
+    rect((ctx.w - s.0 - MARGIN).max(MARGIN).round(), (ctx.h - s.1 - MARGIN).max(MARGIN).round(), s.0, s.1)
+}
+/// Right-edge vertically centred Stage Manager window strip.
+pub fn stage(ctx: Ctx, s: (f32, f32)) -> Rect {
+    let x = (ctx.w - s.0 - MARGIN).max(MARGIN).round();
+    let y = ((ctx.h - s.1) / 2.0).max(MARGIN).round();
+    rect(x, y, s.0, s.1)
 }
 
 #[cfg(test)]
@@ -310,7 +390,7 @@ mod tests {
         let sh = shared();
         for (w, h) in [(1920.0, 1080.0), (1366.0, 768.0), (800.0, 600.0), (540.0, 960.0)] {
             let (mut ctx, mut st) = screen(w, h);
-            for (edge, distance) in [(Edge::Bottom, 8.0), (Edge::Top, 8.0), (Edge::Bottom, 0.0), (Edge::Top, 24.0)] {
+            for (edge, distance) in [(Edge::Bottom, 8.0), (Edge::Top, 8.0), (Edge::Left, 8.0), (Edge::Bottom, 0.0), (Edge::Top, 24.0)] {
                 (st.cfg.bar.edge, st.cfg.bar.distance) = (edge, distance);
                 let row = islands(&st, &sh, &mut ctx, None);
                 for (_, from) in &row {
@@ -321,6 +401,7 @@ mod tests {
                             match edge {
                                 Edge::Bottom => assert!(r.bottom() + 10.0 <= island.y),
                                 Edge::Top => assert!(r.y >= island.bottom() + 10.0),
+                                Edge::Left => assert!(r.x >= island.right() + 10.0),
                             }
                         }
                     }
@@ -576,6 +657,31 @@ mod tests {
                 let gap = if edge == Edge::Bottom { ctx.h - pill.bottom() } else { pill.y };
                 assert_eq!((gap, v[0].1.x, ctx.w - v[v.len() - 1].1.right()), (distance, distance, distance));
                 assert_eq!(strip(&st) - gap - pill.h, 4.0, "the windows end just above it");
+            }
+        }
+    }
+    #[test]
+    fn vertical_islands_stack_along_left_edge_and_popovers_open_right() {
+        let sh = shared();
+        for (w, h) in [(1920.0, 1080.0), (1366.0, 768.0), (800.0, 600.0)] {
+            let (mut ctx, mut st) = screen(w, h);
+            st.cfg.bar.edge = Edge::Left;
+            st.cfg.bar.order = vec![Island::Apps, Island::Pill, Island::Status];
+            let col = islands(&st, &sh, &mut ctx, None);
+            assert_eq!(col.len(), 3);
+            assert_eq!(col[0].0, Island::Apps);
+            assert_eq!(col[2].0, Island::Status);
+            for (_, r) in &col {
+                assert_eq!(r.x, MARGIN);
+                assert_eq!(r.w, bar::BAR_W);
+                assert!(r.y >= MARGIN && r.bottom() <= h - MARGIN, "{r:?} on {w}x{h}");
+            }
+            assert!(col[0].1.bottom() + GAP <= col[1].1.y + 0.5);
+            assert!(col[1].1.bottom() + GAP <= col[2].1.y + 0.5);
+            for (_, from) in &col {
+                let r = popover(&st, ctx, *from, (456.0, 500.0));
+                assert!(r.x >= from.right() + 10.0, "{r:?} overlaps {from:?}");
+                assert!(r.right() <= w - MARGIN && r.y >= MARGIN && r.bottom() <= h - MARGIN, "{r:?} on {w}x{h}");
             }
         }
     }

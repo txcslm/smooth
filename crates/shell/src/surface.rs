@@ -753,7 +753,8 @@ impl Page {
             match &s.draw {
                 Drawn::Dot(col) => {
                     if live.dot.is_none() {
-                        let f = Frame::new(cx.gfx, (self.size.w * 4.0, self.size.h * 2.0), 0.0, *col)?;
+                        let span = self.size.w.max(self.size.h).max(1200.0) * 2.0;
+                        let f = Frame::new(cx.gfx, (span, span), 0.0, *col)?;
                         kids.InsertAtBottom(&f.visual)?;
                         live.dot = Some(f);
                     }
@@ -785,13 +786,15 @@ impl Page {
                     }
                     if fresh {
                         // It stands on the edge of the screen; the mark turns around its middle.
-                        let ground = if s.draw.turns() { r.h / 2.0 } else { self.ground(cx, r.h) };
-                        l.visual.SetCenterPoint(Vector3 { X: r.w / 2.0, Y: ground, Z: 0.0 })?;
+                        let (gx, gy) = if s.draw.turns() { (r.w / 2.0, r.h / 2.0) } else { self.ground(cx, r.w, r.h) };
+                        l.visual.SetCenterPoint(Vector3 { X: gx, Y: gy, Z: 0.0 })?;
                     }
                     if fresh && s.magnify {
-                        holder.SetCenterPoint(Vector3 { X: r.w / 2.0, Y: self.ground(cx, r.h), Z: 0.0 })?;
+                        let (gx, gy) = self.ground(cx, r.w, r.h);
+                        holder.SetCenterPoint(Vector3 { X: gx, Y: gy, Z: 0.0 })?;
                         if cx.st.cfg.bar.magnify && !cx.motion.reduced {
-                            cx.lens.attach(&holder.cast()?, 92.0 * k, cx.st.cfg.bar.grows())?;
+                            let growth = if cx.st.cfg.bar.edge.vertical() { cx.st.cfg.bar.grows().min(1.26) } else { cx.st.cfg.bar.grows() };
+                            cx.lens.attach(&holder.cast()?, 92.0 * k, growth, cx.st.cfg.bar.edge.vertical())?;
                         }
                     }
                     if self.held.as_deref() != Some(&s.key) {
@@ -833,29 +836,31 @@ impl Page {
         Ok(())
     }
     /// Hold a sprite under the pointer, in front of the others.
-    pub fn carry(&mut self, key: &str, x: f32, k: f32) -> Result<()> {
+    pub fn carry(&mut self, key: &str, pos: f32, k: f32, vertical: bool) -> Result<()> {
         if self.held.as_deref() != Some(key) {
             self.held = Some(key.into());
             self.raise_held()?;
         }
         if let Some((l, s)) = self.sprites.get(key).and_then(|l| Some((l.pic.as_ref()?, &l.sprite))) {
-            glide(&l.0, ((x - s.r.w / 2.0) * k).round(), (s.r.y * k).round(), None)?;
+            let (gx, gy) = if vertical { ((s.r.x * k).round(), ((pos - s.r.h / 2.0) * k).round()) } else { (((pos - s.r.w / 2.0) * k).round(), (s.r.y * k).round()) };
+            glide(&l.0, gx, gy, None)?;
         }
         Ok(())
     }
 
     /// The side of a picture that is towards the edge of the screen.
-    fn ground(&self, cx: &Cx, h: f32) -> f32 {
-        if cx.st.cfg.bar.edge == Edge::Bottom {
-            h
-        } else {
-            0.0
+    fn ground(&self, cx: &Cx, w: f32, h: f32) -> (f32, f32) {
+        match cx.st.cfg.bar.edge {
+            Edge::Bottom => (w / 2.0, h),
+            Edge::Top => (w / 2.0, 0.0),
+            Edge::Left => (w / 2.0, h / 2.0),
         }
     }
     /// Let a picture feel what happened to it.
     pub fn poke(&self, cx: &Cx, key: &str, p: Poke) -> Result<()> {
         let Some((_, l)) = self.sprites.get(key).and_then(|l| l.pic.as_ref()) else { return Ok(()) };
-        let up = if cx.st.cfg.bar.edge == Edge::Bottom { cx.scale } else { -cx.scale };
+        let vert = cx.st.cfg.bar.edge.vertical();
+        let up = if cx.st.cfg.bar.edge == Edge::Top { -cx.scale } else { cx.scale };
         let v: Visual = l.visual.cast()?;
         match p {
             _ if cx.motion.reduced => Ok(()),
@@ -863,19 +868,24 @@ impl Page {
             Poke::Up => scale(&v, None, 1.0, cx.motion.bounce(), Duration::ZERO),
             Poke::Hop(_) if cx.motion.hop().is_zero() => scale(&v, None, 1.0, cx.motion.bounce(), Duration::ZERO),
             // A smaller hop takes less time.
-            Poke::Hop(high) => play::hop(&v, high * up, cx.motion.hop().mul_f32((high / LEAP).sqrt().min(1.0))),
-            Poke::Dip => play::dip(&v, 7.0 * up, cx.motion.bounce()),
+            Poke::Hop(high) => play::hop(&v, high * up, vert, cx.motion.hop().mul_f32((high / LEAP).sqrt().min(1.0))),
+            Poke::Dip => play::dip(&v, 7.0 * up, vert, cx.motion.bounce()),
         }
     }
-    /// The pictures come out one after another, starting at the pointer. `x` is where that is on the page.
-    pub fn emerge(&self, cx: &Cx, x: f32, after: Duration) -> Result<()> {
-        let down = if cx.st.cfg.bar.edge == Edge::Bottom { 30.0 } else { -30.0 } * cx.scale;
+    /// The pictures come out one after another, starting at the pointer. `pos` is where that is on the page.
+    pub fn emerge(&self, cx: &Cx, pos: f32, after: Duration) -> Result<()> {
+        let vert = cx.st.cfg.bar.edge.vertical();
+        let (prop, off) = match cx.st.cfg.bar.edge {
+            Edge::Bottom => (h!("Offset.Y"), 30.0 * cx.scale),
+            Edge::Top => (h!("Offset.Y"), -30.0 * cx.scale),
+            Edge::Left => (h!("Offset.X"), -30.0 * cx.scale),
+        };
         for l in self.sprites.values().filter(|l| l.sprite.magnify) {
             let Some((_, p)) = &l.pic else { continue };
-            let far = (l.sprite.r.cx() - x).abs();
+            let far = (if vert { l.sprite.r.cy() } else { l.sprite.r.cx() } - pos).abs();
             let after = after + cx.motion.wave(far * 2.2);
             let on = cx.motion.emerge((1.0 - far / 400.0).max(0.0));
-            go(&p.visual, h!("Offset.Y"), on.map(|_| down), 0.0, on, after)?;
+            go(&p.visual, prop, on.map(|_| off), 0.0, on, after)?;
             scale(&p.visual, on.map(|_| 0.3), 1.0, on, after)?;
         }
         Ok(())

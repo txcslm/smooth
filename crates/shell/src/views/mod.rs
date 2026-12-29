@@ -6,6 +6,7 @@ pub mod menu;
 pub mod note;
 pub mod quick;
 pub mod settings;
+pub mod stage;
 pub mod start;
 pub mod switcher;
 pub mod update;
@@ -49,6 +50,7 @@ pub mod topic {
     pub const GPU: u32 = 1 << 30;
     pub const STATS: u32 = CPU | MEMORY | DISKS | TRAFFIC | GPU;
     pub const KEYBOARD: u32 = 1 << 28;
+    pub const LANG: u32 = KEYBOARD;
     /// Another second on the clock of the bar.
     pub const SECOND: u32 = 1 << 29;
     pub const ALL: u32 = u32::MAX;
@@ -74,6 +76,7 @@ pub fn title(st: &State, w: &What) -> String {
         What::Settings(_) => tr("Settings").into(),
         What::Welcome(_) => smooth_core::APP.into(),
         What::Switcher => tr("Switch windows").into(),
+        What::Stage => tr("Windows").into(),
         What::Menu(Menu::Uninstall(id)) => menu::question(st, id),
         What::Menu(Menu::End(p)) => menu::ending(st, p),
         What::Menu(Menu::Reset(p)) => settings::reset(*p).0.into(),
@@ -82,6 +85,8 @@ pub fn title(st: &State, w: &What) -> String {
         What::Menu(_) => tr("Menu").into(),
         What::Tip(t) => t.clone(),
         What::Note => tr("Notifications").into(),
+        What::Hud => tr("Status indicator").into(),
+        What::CornerStats => tr("System monitor").into(),
         What::Island(i) | What::Widget(i) => settings::island_name(*i).into(),
     }
 }
@@ -116,6 +121,7 @@ pub fn topics(w: &What) -> u32 {
         What::Shot => PILL | LISTS | ICONS | VIEW,
         What::Update => UPDATE | VIEW,
         What::Switcher => VIEW | ICONS | EDIT,
+        What::Stage => APPS | ICONS | VIEW,
         What::Quick(_) => SOUND | NET | POWER | PRIVACY | TRAY | ICONS | VIEW | EDIT | TIMER,
         What::Weather => WEATHER | VIEW,
         What::Windows(_) => APPS | ICONS | PLAYERS | MEDIA,
@@ -125,6 +131,8 @@ pub fn topics(w: &What) -> u32 {
         What::Menu(_) => VIEW,
         What::Tip(_) => 0,
         What::Note => NOTES | ICONS,
+        What::Hud => KEYBOARD | SOUND | VIEW,
+        What::CornerStats => STATS | CLOCK | SECOND,
         What::Settings(_) | What::Welcome(_) => VIEW | EDIT | ICONS | UPDATE | PLAYERS,
     }
 }
@@ -212,12 +220,15 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Shot => clips::shot_size(st),
         What::Update => update::size(st, sh, ctx),
         What::Switcher => switcher::size(st, ctx),
+        What::Stage => stage::size(st, ctx),
         What::Quick(q) => quick::size(st, ctx, *q),
         What::Widget(_) | What::Weather | What::Windows(_) => widgets::size(st, ctx, w),
         What::Carried(_) => widgets::PREVIEW,
         What::Menu(m) => menu::size(st, sh, ctx, m),
         What::Note => note::size(st, sh),
         What::Tip(t) => (sh.measure(t, 12.5, 400, None).0.min(640.0).ceil() + 22.0 + if swatch(t).is_some() { 22.0 } else { 0.0 }, 30.0),
+        What::Hud => bar::hud_size(st, sh),
+        What::CornerStats => bar::corner_stats_size(st, sh),
         What::Settings(_) => (settings::W.min(ctx.w - 24.0), settings::H.min(ctx.h - 90.0)),
         What::Welcome(_) => welcome::SIZE,
     }
@@ -234,13 +245,24 @@ fn swatch(t: &str) -> Option<smooth_core::color::Color> {
 
 /// Corner radius of the glass.
 pub fn radius(st: &State, w: &What, h: f32) -> f32 {
-    let round = match w {
-        What::Island(_) => (h / 2.0).min(24.0),
-        What::Menu(_) | What::Widget(smooth_core::config::Island::Tray) => 18.0,
-        What::Carried(_) => 15.0,
-        What::Tip(_) => 11.0,
-        What::Widget(_) | What::Weather | What::Calendar | What::Windows(_) | What::Note => 24.0,
-        _ => 28.0,
+    let round = if st.cfg.look.ascii {
+        match w {
+            What::Island(_) | What::Hud => (h / 2.0).min(14.0),
+            What::CornerStats => 10.0,
+            What::Menu(_) | What::Carried(_) | What::Widget(smooth_core::config::Island::Tray) => 12.0,
+            What::Tip(_) => 8.0,
+            What::Widget(_) | What::Weather | What::Calendar | What::Windows(_) | What::Note => 14.0,
+            _ => 16.0,
+        }
+    } else {
+        match w {
+            What::Island(_) | What::Hud | What::CornerStats => (h / 2.0).min(24.0),
+            What::Menu(_) | What::Widget(smooth_core::config::Island::Tray) => 18.0,
+            What::Carried(_) => 15.0,
+            What::Tip(_) => 11.0,
+            What::Widget(_) | What::Weather | What::Calendar | What::Windows(_) | What::Note => 24.0,
+            _ => 28.0,
+        }
     };
     round * st.cfg.look.corners / 100.0
 }
@@ -258,6 +280,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         What::Shot => clips::shot(ui),
         What::Update => update::draw(ui),
         What::Switcher => switcher::draw(ui),
+        What::Stage => stage::draw(ui),
         What::Quick(q) => quick::draw(ui, *q),
         What::Widget(_) | What::Weather | What::Windows(_) | What::Carried(_) => widgets::draw(ui, w),
         What::Menu(m) => menu::draw(ui, m),
@@ -270,6 +293,8 @@ pub fn draw(ui: &mut Ui, w: &What) {
             }
             ui.center(t, a.inset(6.0, 0.0), 12.5, 400, ui.c.text)
         }
+        What::Hud => bar::hud_draw(ui),
+        What::CornerStats => bar::corner_stats(ui),
         What::Settings(p) => settings::draw(ui, *p),
         What::Welcome(n) => welcome::draw(ui, *n),
     }

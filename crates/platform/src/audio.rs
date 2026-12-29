@@ -49,6 +49,7 @@ pub enum Cmd {
     /// Let hear how loud it is now.
     Chime,
     ToggleMute,
+    ToggleMicMute,
     Device(String),
     Session(String, f32),
     /// Change the volume of one app by hundredths.
@@ -372,7 +373,8 @@ pub fn start(post: Post<Sound>) -> Sender<Cmd> {
                 Cmd::WatchMicrophones(w) => listen = *w,
                 _ => {}
             }
-            let there = if listen { microphones(&e).unwrap_or_default() } else { vec![] };
+            let toggle_mic = matches!(next, Cmd::ToggleMicMute);
+            let there = if listen || toggle_mic { microphones(&e).unwrap_or_default() } else { vec![] };
             if !there.iter().map(|m| &m.0).eq(inputs.iter().map(|m| &m.0)) {
                 for (_, v) in inputs.drain(..) {
                     let _ = v.UnregisterControlChangeNotify(&on_volume);
@@ -390,8 +392,15 @@ pub fn start(post: Post<Sound>) -> Sender<Cmd> {
                 for (_, v) in inputs.iter().filter(|m| list.contains(&m.0)) {
                     let _ = v.SetMute(*mute, std::ptr::null());
                 }
+            } else if toggle_mic {
+                let cur = muted();
+                let target = !out(&cur).unwrap_or(false);
+                let list = hush.set(&cur, target);
+                for (_, v) in inputs.iter().filter(|m| list.contains(&m.0)) {
+                    let _ = v.SetMute(target, std::ptr::null());
+                }
             }
-            let quiet = if listen { out(&muted()) } else { last.quiet };
+            let quiet = if listen || toggle_mic { out(&muted()) } else { last.quiet };
             let mut now = Sound { device: id, devices: devices(&e).unwrap_or_default(), quiet, stepped, ..Default::default() };
             if let Some((d, v, _)) = &open {
                 now.volume = v.GetMasterVolumeLevelScalar().unwrap_or(0.0);
