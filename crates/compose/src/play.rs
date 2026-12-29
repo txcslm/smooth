@@ -40,6 +40,10 @@ impl Carrier {
         self.gone.set(Some(Instant::now()));
         fade(&self.visual, None, 0.0, Duration::ZERO, Duration::ZERO)
     }
+    /// True when the carrier has finished hiding and is completely out of sight.
+    pub fn is_hidden(&self) -> bool {
+        self.gone.get().is_some_and(|t| Instant::now() >= t)
+    }
     /// Come from there to where it belongs. If it has not quite left yet, it just turns around.
     pub fn enter(&self, from: Away, on: Option<Spring>, after: Duration, time: Duration) -> Result<()> {
         let hidden = self.gone.take().is_some_and(|t| Instant::now() >= t);
@@ -60,9 +64,9 @@ impl Carrier {
     }
 }
 
-/// Leave the ground and land again, `up` pixels high, squashed a little on both occasions.
+/// Leave the ground and land again, `up` pixels away from the edge, squashed a little on both occasions.
 /// The centre point of the visual is where it stands.
-pub fn hop(v: &Visual, up: f32, time: Duration) -> Result<()> {
+pub fn hop(v: &Visual, up: f32, vertical_bar: bool, time: Duration) -> Result<()> {
     if time.is_zero() {
         return Ok(());
     }
@@ -77,19 +81,24 @@ pub fn hop(v: &Visual, up: f32, time: Duration) -> Result<()> {
         a.SetDuration(span(time))?;
         v.StartAnimation(name, &a)
     };
-    move_through(h!("Offset.Y"), &[(0.08, 0.0, &fall), (0.36, -up, &rise), (0.64, 0.0, &fall), (0.80, -up * 0.16, &rise), (1.0, 0.0, &fall)])?;
-    move_through(h!("Scale.X"), &[(0.08, 1.08, &fall), (0.24, 0.95, &rise), (0.60, 0.98, &fall), (0.70, 1.10, &rise), (1.0, 1.0, &rise)])?;
-    move_through(h!("Scale.Y"), &[(0.08, 0.88, &fall), (0.24, 1.07, &rise), (0.60, 1.02, &fall), (0.70, 0.88, &rise), (1.0, 1.0, &rise)])
+    let (axis, delta, sx, sy) = if vertical_bar {
+        (h!("Offset.X"), up, h!("Scale.Y"), h!("Scale.X"))
+    } else {
+        (h!("Offset.Y"), -up, h!("Scale.X"), h!("Scale.Y"))
+    };
+    move_through(axis, &[(0.08, 0.0, &fall), (0.36, delta, &rise), (0.64, 0.0, &fall), (0.80, delta * 0.16, &rise), (1.0, 0.0, &fall)])?;
+    move_through(sx, &[(0.08, 1.08, &fall), (0.24, 0.95, &rise), (0.60, 0.98, &fall), (0.70, 1.10, &rise), (1.0, 1.0, &rise)])?;
+    move_through(sy, &[(0.08, 0.88, &fall), (0.24, 1.07, &rise), (0.60, 1.02, &fall), (0.70, 0.88, &rise), (1.0, 1.0, &rise)])
 }
-/// Sink by about `down` pixels and come back up: what it stands for went away.
-pub fn dip(v: &Visual, down: f32, on: Option<Spring>) -> Result<()> {
+/// Sink by about `down` pixels towards the edge and come back: what it stands for went away.
+pub fn dip(v: &Visual, down: f32, vertical_bar: bool, on: Option<Spring>) -> Result<()> {
     let Some(s) = on else { return Ok(()) };
     let a = v.Compositor()?.CreateSpringScalarAnimation()?;
     a.SetDampingRatio(s.zeta)?;
     a.SetPeriod(span(s.period()))?;
     a.SetFinalValue(&single(0.0)?)?;
-    a.SetInitialVelocity(down * s.omega * 1.7)?;
-    v.StartAnimation(h!("Offset.Y"), &a)?;
+    a.SetInitialVelocity((if vertical_bar { -down } else { down }) * s.omega * 1.7)?;
+    v.StartAnimation(if vertical_bar { h!("Offset.X") } else { h!("Offset.Y") }, &a)?;
     scale(v, None, 1.0, on, Duration::ZERO)
 }
 

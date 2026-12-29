@@ -285,10 +285,14 @@ impl Lens {
         props.InsertScalar(h!("k"), 0.0)?;
         Ok(Lens { props })
     }
-    /// Let a visual centred at `x` (in the lens' coordinates) grow up to `max` times.
-    pub fn attach(&self, v: &Visual, reach: f32, max: f32) -> Result<()> {
+    /// Let a visual centred along the bar's main axis grow up to `max` times.
+    pub fn attach(&self, v: &Visual, reach: f32, max: f32, vertical: bool) -> Result<()> {
         let c = v.Compositor()?;
-        let near = "Max(0, 1 - Abs(this.Target.Offset.X + this.Target.Size.X / 2 - l.x) / r)";
+        let near = if vertical {
+            "Max(0, 1 - Abs(this.Target.Offset.Y + this.Target.Size.Y / 2 - l.x) / r)"
+        } else {
+            "Max(0, 1 - Abs(this.Target.Offset.X + this.Target.Size.X / 2 - l.x) / r)"
+        };
         let e = c.CreateExpressionAnimationWithExpression(&HSTRING::from(format!("Vector3(1 + l.k * m * {near} * {near} * (3 - 2 * {near}), 1 + l.k * m * {near} * {near} * (3 - 2 * {near}), 1)")))?;
         e.SetReferenceParameter(h!("l"), &self.props)?;
         e.SetScalarParameter(h!("r"), reach)?;

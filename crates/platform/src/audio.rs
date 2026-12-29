@@ -30,6 +30,8 @@ pub struct Session {
 pub struct Sound {
     pub volume: f32,
     pub muted: bool,
+    /// Default microphone mute state; `None` when no capture device is present.
+    pub mic_muted: Option<bool>,
     /// Id of the output in use; empty when there is none.
     pub device: String,
     pub devices: Vec<Device>,
@@ -42,6 +44,7 @@ pub enum Cmd {
     /// Change by hundredths.
     Step(i32),
     ToggleMute,
+    ToggleMicMute,
     Device(String),
     Session(String, f32),
     SessionMute(String, bool),
@@ -157,6 +160,7 @@ pub fn start(post: Post<Sound>) -> Sender<Cmd> {
         let on_device: IMMNotificationClient = Listener(own.clone()).into();
         let _ = e.RegisterEndpointNotificationCallback(&on_device);
         let mut open: Option<(IMMDevice, IAudioEndpointVolume, String)> = None;
+        let mut mic: Option<(IAudioEndpointVolume, String)> = None;
         let mut last = Sound::default();
         let mut watch = false;
         let mut next = Cmd::Refresh;
@@ -173,6 +177,33 @@ pub fn start(post: Post<Sound>) -> Sender<Cmd> {
                     if let Ok(v) = d.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None) {
                         let _ = v.RegisterControlChangeNotify(&on_volume);
                         open = Some((d, v, id.clone()));
+                    }
+                }
+            }
+            let cap = e.GetDefaultAudioEndpoint(eCapture, eCommunications).or_else(|_| e.GetDefaultAudioEndpoint(eCapture, eMultimedia)).ok();
+            let cap_id = cap.as_ref().and_then(|d| d.GetId().ok()).map(take).unwrap_or_default();
+            if mic.as_ref().map_or("", |m| m.1.as_str()) != cap_id {
+                if let Some(m) = mic.take() {
+                    let _ = m.0.UnregisterControlChangeNotify(&on_volume);
+                }
+                if let Some(d) = cap {
+                    if let Ok(v) = d.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None) {
+                        let _ = v.RegisterControlChangeNotify(&on_volume);
+                        mic = Some((v, cap_id));
+                    }
+                }
+            }
+            if matches!(next, Cmd::ToggleMicMute) {
+                if let Some((v, _)) = &mic {
+                    let m = v.GetMute().is_ok_and(|m| m.as_bool());
+                    let _ = v.SetMute(!m, std::ptr::null());
+                    // Also mirror to multimedia capture endpoint if it is a different device.
+                    if let Ok(mm) = e.GetDefaultAudioEndpoint(eCapture, eMultimedia) {
+                        if mm.GetId().ok().map(take).as_deref() != mic.as_ref().map(|x| x.1.as_str()) {
+                            if let Ok(mv) = mm.Activate::<IAudioEndpointVolume>(CLSCTX_ALL, None) {
+                                let _ = mv.SetMute(!m, std::ptr::null());
+                            }
+                        }
                     }
                 }
             }
@@ -218,7 +249,7 @@ pub fn start(post: Post<Sound>) -> Sender<Cmd> {
                 Cmd::Watch(w) => watch = *w,
                 _ => {}
             }
-            let mut now = Sound { device: id, devices: devices(&e).unwrap_or_default(), ..Default::default() };
+            let mut now = Sound { device: id, devices: devices(&e).unwrap_or_default(), mic_muted: mic.as_ref().map(|(v, _)| v.GetMute().is_ok_and(|m| m.as_bool())), ..Default::default() };
             if let Some((d, v, _)) = &open {
                 now.volume = v.GetMasterVolumeLevelScalar().unwrap_or(0.0);
                 now.muted = v.GetMute().is_ok_and(|m| m.as_bool());

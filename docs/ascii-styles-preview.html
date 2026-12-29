@@ -1,0 +1,1730 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Smooth — 5 вариантов ASCII-стиля левой панели</title>
+  <style>
+    :root {
+      --ease: cubic-bezier(0.22, 1, 0.36, 1);
+      --mono: "Cascadia Mono", "CaskaydiaCove Nerd Font Mono", "Consolas", monospace;
+      --sans: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+
+      /* Shell chrome (neutral studio frame around the desktop preview) */
+      --ui-bg: #0f0f10;
+      --ui-bar: #151517;
+      --ui-raised: #202023;
+      --ui-line: rgba(237, 237, 237, 0.08);
+      --ui-text: #ededed;
+      --ui-sub: #a1a1a6;
+      --ui-muted: #7b7b82;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    html, body {
+      height: 100%;
+      background: var(--ui-bg);
+      color: var(--ui-text);
+      font-family: var(--sans);
+      font-size: 14px;
+      line-height: 1.45;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* =====================================================================
+       5 UNSLOPPED STYLE THEMES (each with its own ramp, accent, radius, ASCII)
+       ===================================================================== */
+
+    /* 01 — Graphite Draft (Precision drafting instrument, Braun / Linear) */
+    .theme-1 {
+      --desk-bg: #131416;
+      --desk-grid: rgba(237, 237, 237, 0.032);
+      --desk-ink: rgba(237, 237, 237, 0.06);
+      --bar-bg: rgba(21, 21, 23, 0.88);
+      --bar-surface: #1b1b1e;
+      --bar-raised: #26262a;
+      --bar-line: rgba(237, 237, 237, 0.09);
+      --bar-line-strong: rgba(237, 237, 237, 0.16);
+      --bar-text: #ededed;
+      --bar-sub: #a1a1a6;
+      --bar-muted: #7a7a82;
+      --accent: #e5a00d;
+      --accent-ink: #12110f;
+      --accent-soft: rgba(229, 160, 13, 0.14);
+      --rad-outer: 16px;
+      --rad-inner: 10px;
+      --rad-ctrl: 8px;
+      --bar-w: 52px;
+      --shadow: 0 12px 32px rgba(0, 0, 0, 0.42);
+      --font-ui: var(--mono);
+    }
+
+    /* 02 — Warm Paper & Ink (Editorial Swiss print, warm graphite + terracotta) */
+    .theme-2 {
+      --desk-bg: #161412;
+      --desk-grid: rgba(239, 233, 222, 0.028);
+      --desk-ink: rgba(239, 233, 222, 0.055);
+      --bar-bg: rgba(26, 24, 22, 0.92);
+      --bar-surface: #211f1c;
+      --bar-raised: #2d2a26;
+      --bar-line: rgba(239, 233, 222, 0.09);
+      --bar-line-strong: rgba(239, 233, 222, 0.17);
+      --bar-text: #efe9de;
+      --bar-sub: #b3aa9c;
+      --bar-muted: #847c70;
+      --accent: #d96b43;
+      --accent-ink: #161412;
+      --accent-soft: rgba(217, 107, 67, 0.15);
+      --rad-outer: 14px;
+      --rad-inner: 8px;
+      --rad-ctrl: 8px;
+      --bar-w: 52px;
+      --shadow: 0 12px 32px rgba(0, 0, 0, 0.46);
+      --font-ui: var(--sans);
+    }
+
+    /* 03 — Deep Ink Telemetry (Calm night observatory instrument, ink + cobalt) */
+    .theme-3 {
+      --desk-bg: #080a10;
+      --desk-grid: rgba(238, 240, 245, 0.028);
+      --desk-ink: rgba(238, 240, 245, 0.06);
+      --bar-bg: rgba(15, 19, 28, 0.90);
+      --bar-surface: #131824;
+      --bar-raised: #1c2333;
+      --bar-line: rgba(238, 240, 245, 0.09);
+      --bar-line-strong: rgba(238, 240, 245, 0.18);
+      --bar-text: #eef0f5;
+      --bar-sub: #9ea6b8;
+      --bar-muted: #6f788d;
+      --accent: #5b9cf6;
+      --accent-ink: #07080d;
+      --accent-soft: rgba(91, 156, 246, 0.14);
+      --rad-outer: 10px;
+      --rad-inner: 6px;
+      --rad-ctrl: 6px;
+      --bar-w: 54px;
+      --shadow: 0 14px 36px rgba(0, 0, 0, 0.52);
+      --font-ui: var(--mono);
+    }
+
+    /* 04 — Raw TUI Frame (Neovim / Ghostty box-drawing frame, charcoal + sage) */
+    .theme-4 {
+      --desk-bg: #101112;
+      --desk-grid: rgba(230, 230, 230, 0.025);
+      --desk-ink: rgba(230, 230, 230, 0.06);
+      --bar-bg: rgba(20, 20, 22, 0.96);
+      --bar-surface: #18181a;
+      --bar-raised: #232326;
+      --bar-line: rgba(230, 230, 230, 0.14);
+      --bar-line-strong: rgba(230, 230, 230, 0.24);
+      --bar-text: #e8e8ea;
+      --bar-sub: #9b9ba3;
+      --bar-muted: #707078;
+      --accent: #4cc38a;
+      --accent-ink: #0f1210;
+      --accent-soft: rgba(76, 195, 138, 0.14);
+      --rad-outer: 4px;
+      --rad-inner: 4px;
+      --rad-ctrl: 4px;
+      --bar-w: 54px;
+      --shadow: 0 10px 24px rgba(0, 0, 0, 0.45);
+      --font-ui: var(--mono);
+    }
+
+    /* 05 — Daylight Blueprint (Warm light architectural draft, paper + blueprint blue) */
+    .theme-5 {
+      --desk-bg: #eeeae1;
+      --desk-grid: rgba(31, 27, 22, 0.045);
+      --desk-ink: rgba(31, 27, 22, 0.08);
+      --bar-bg: rgba(253, 251, 247, 0.94);
+      --bar-surface: #ffffff;
+      --bar-raised: #f0ece2;
+      --bar-line: rgba(31, 27, 22, 0.11);
+      --bar-line-strong: rgba(31, 27, 22, 0.22);
+      --bar-text: #1f1b16;
+      --bar-sub: #5c5348;
+      --bar-muted: #7b7266;
+      --accent: #1d4ed8;
+      --accent-ink: #ffffff;
+      --accent-soft: rgba(29, 78, 216, 0.10);
+      --rad-outer: 12px;
+      --rad-inner: 8px;
+      --rad-ctrl: 6px;
+      --bar-w: 52px;
+      --shadow: 0 8px 24px rgba(31, 27, 22, 0.08), 0 1px 2px rgba(31, 27, 22, 0.05);
+      --font-ui: var(--mono);
+    }
+
+    /* =====================================================================
+       TOP STUDIO HEADER
+       ===================================================================== */
+    .app {
+      display: grid;
+      grid-template-rows: 56px 1fr 40px;
+      height: 100vh;
+      min-height: 680px;
+    }
+
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 0 24px;
+      background: var(--ui-bar);
+      border-bottom: 1px solid var(--ui-line);
+    }
+
+    .brand {
+      display: flex;
+      align-items: baseline;
+      gap: 12px;
+      white-space: nowrap;
+    }
+    .brand-name {
+      font-family: var(--mono);
+      font-size: 14px;
+      font-weight: 500;
+      color: var(--ui-text);
+    }
+    .brand-sub {
+      font-size: 13px;
+      color: var(--ui-muted);
+    }
+
+    .tabs {
+      display: flex;
+      align-items: center;
+      gap: 4px;
+      background: #101012;
+      padding: 4px;
+      border-radius: 10px;
+      border: 1px solid var(--ui-line);
+    }
+
+    .tab {
+      appearance: none;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--ui-sub);
+      font-family: var(--mono);
+      font-size: 12px;
+      font-weight: 400;
+      padding: 6px 12px;
+      border-radius: 6px;
+      cursor: pointer;
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      transition: background 150ms var(--ease), color 150ms var(--ease), border-color 150ms var(--ease);
+    }
+    .tab:hover {
+      color: var(--ui-text);
+      background: rgba(255, 255, 255, 0.04);
+    }
+    .tab.active {
+      background: var(--ui-raised);
+      color: var(--ui-text);
+      border-color: var(--ui-line);
+    }
+    .tab-num {
+      color: var(--ui-muted);
+      font-variant-numeric: tabular-nums;
+    }
+    .tab.active .tab-num {
+      color: var(--ui-text);
+    }
+    .tab-swatch {
+      width: 6px;
+      height: 6px;
+      border-radius: 2px;
+    }
+
+    .controls {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+    }
+    .ctrl-btn {
+      appearance: none;
+      border: 1px solid var(--ui-line);
+      background: transparent;
+      color: var(--ui-sub);
+      font-family: var(--mono);
+      font-size: 12px;
+      padding: 6px 12px;
+      border-radius: 8px;
+      cursor: pointer;
+      transition: background 150ms var(--ease), color 150ms var(--ease), border-color 150ms var(--ease);
+    }
+    .ctrl-btn:hover {
+      color: var(--ui-text);
+      background: rgba(255, 255, 255, 0.04);
+    }
+    .ctrl-btn.on {
+      background: var(--ui-raised);
+      color: var(--ui-text);
+      border-color: rgba(237, 237, 237, 0.2);
+    }
+
+    /* =====================================================================
+       MAIN STAGE
+       ===================================================================== */
+    .stage {
+      position: relative;
+      display: grid;
+      grid-template-columns: 1fr 312px;
+      overflow: hidden;
+    }
+    .stage.compare-mode {
+      grid-template-columns: 1fr;
+    }
+
+    /* Desktop simulation viewport */
+    .desktop {
+      position: relative;
+      overflow: hidden;
+      background-color: var(--desk-bg);
+      background-image:
+        linear-gradient(to right, var(--desk-grid) 1px, transparent 1px),
+        linear-gradient(to bottom, var(--desk-grid) 1px, transparent 1px);
+      background-size: 32px 32px;
+      transition: background-color 280ms var(--ease);
+      user-select: none;
+    }
+
+    /* Subtle real-looking calm desktop window in the background */
+    .mock-window {
+      position: absolute;
+      left: 112px;
+      top: 48px;
+      right: 48px;
+      bottom: 48px;
+      border-radius: 12px;
+      background: var(--bar-surface);
+      border: 1px solid var(--bar-line);
+      display: grid;
+      grid-template-rows: 36px 1fr;
+      overflow: hidden;
+      opacity: 0.72;
+      transition: background 240ms var(--ease), border-color 240ms var(--ease);
+    }
+    .mock-titlebar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 16px;
+      border-bottom: 1px solid var(--bar-line);
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--bar-muted);
+    }
+    .mock-body {
+      padding: 24px;
+      font-family: var(--mono);
+      font-size: 12px;
+      line-height: 1.7;
+      color: var(--bar-muted);
+      overflow: hidden;
+    }
+    .mock-body .k { color: var(--bar-sub); }
+    .mock-body .a { color: var(--accent); }
+
+    /* Left edge hot-zone when auto-hide is enabled */
+    .edge-zone {
+      position: absolute;
+      left: 0;
+      top: 0;
+      bottom: 0;
+      width: 24px;
+      z-index: 20;
+    }
+    .edge-hint {
+      position: absolute;
+      left: 16px;
+      top: 50%;
+      transform: translateY(-50%);
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--bar-muted);
+      background: var(--bar-bg);
+      border: 1px solid var(--bar-line);
+      border-radius: var(--rad-ctrl);
+      padding: 8px 12px;
+      pointer-events: none;
+      opacity: 0;
+      transition: opacity 200ms var(--ease);
+    }
+    .desktop.autohide.is-hidden .edge-hint {
+      opacity: 1;
+    }
+
+    /* =====================================================================
+       LEFT VERTICAL DOCK
+       ===================================================================== */
+    .dock-wrap {
+      position: absolute;
+      left: 8px;
+      top: 50%;
+      transform: translateY(-50%) translateX(0);
+      display: flex;
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 8px;
+      z-index: 30;
+      transition: transform 280ms var(--ease), opacity 220ms var(--ease);
+    }
+    .desktop.autohide.is-hidden .dock-wrap {
+      transform: translateY(-50%) translateX(-72px);
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .island {
+      position: relative;
+      width: var(--bar-w);
+      background: var(--bar-bg);
+      border: 1px solid var(--bar-line);
+      border-radius: var(--rad-outer);
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(18px);
+      -webkit-backdrop-filter: blur(18px);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      padding: 6px 0;
+      transition:
+        background 200ms var(--ease),
+        border-color 200ms var(--ease),
+        border-radius 200ms var(--ease),
+        width 200ms var(--ease);
+    }
+
+    /* Theme 04: crisp box-drawing corner ticks */
+    .theme-4 .island::before,
+    .theme-4 .island::after {
+      content: "";
+      position: absolute;
+      left: -1px;
+      right: -1px;
+      height: 6px;
+      pointer-events: none;
+      border-left: 1px solid var(--bar-line-strong);
+      border-right: 1px solid var(--bar-line-strong);
+    }
+    .theme-4 .island::before { top: -1px; border-top: 1px solid var(--bar-line-strong); border-radius: 4px 4px 0 0; }
+    .theme-4 .island::after { bottom: -1px; border-bottom: 1px solid var(--bar-line-strong); border-radius: 0 0 4px 4px; }
+
+    /* Theme 03: subtle top rim highlight */
+    .theme-3 .island {
+      box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08), var(--shadow);
+    }
+
+    /* App slots */
+    .slot {
+      position: relative;
+      width: 40px;
+      height: 40px;
+      border-radius: var(--rad-inner);
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      cursor: pointer;
+      color: var(--bar-text);
+      transition: background 140ms var(--ease), color 140ms var(--ease);
+    }
+    .slot:hover {
+      background: var(--bar-raised);
+    }
+    .slot:active .slot-icon {
+      transform: scale(0.92);
+    }
+
+    .slot-icon {
+      width: 24px;
+      height: 24px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      transition: transform 160ms var(--ease);
+      will-change: transform;
+    }
+
+    /* Running / active indicator on the left edge */
+    .ind {
+      position: absolute;
+      left: -4px;
+      top: 50%;
+      transform: translateY(-50%);
+      width: 3px;
+      height: 4px;
+      border-radius: 2px;
+      background: var(--bar-muted);
+      transition: height 180ms var(--ease), background 180ms var(--ease);
+    }
+    .slot.multi .ind { height: 10px; }
+    .slot.running-active .ind {
+      height: 16px;
+      background: var(--accent);
+    }
+    /* Theme 04: TUI vertical block bar */
+    .theme-4 .ind {
+      border-radius: 0;
+      width: 2px;
+      left: -3px;
+    }
+    /* Theme 02: warm square pip */
+    .theme-2 .ind {
+      width: 3px;
+      border-radius: 1px;
+    }
+
+    /* Start glyph button at top */
+    .start-glyph {
+      font-family: var(--mono);
+      font-size: 14px;
+      font-weight: 500;
+      line-height: 1;
+      color: var(--accent);
+      transition: transform 220ms var(--ease);
+    }
+    .slot.start-open .start-glyph {
+      transform: rotate(90deg);
+    }
+
+    .dock-sep {
+      width: 24px;
+      height: 1px;
+      background: var(--bar-line);
+      margin: 4px 0;
+    }
+
+    /* Pill island (music / Braille wave / glyph canvas) */
+    .island-pill {
+      padding: 8px 0;
+      gap: 4px;
+      cursor: pointer;
+    }
+    .island-pill:hover {
+      border-color: var(--bar-line-strong);
+    }
+    .pill-glyph-canvas {
+      width: 32px;
+      height: 32px;
+      border-radius: var(--rad-ctrl);
+      display: block;
+      background: var(--bar-raised);
+      border: 1px solid var(--bar-line);
+    }
+    .pill-braille {
+      font-family: var(--mono);
+      font-size: 10px;
+      line-height: 1;
+      color: var(--accent);
+      letter-spacing: 0.02em;
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Status & Clock island at the bottom */
+    .island-status {
+      padding: 8px 0;
+      gap: 2px;
+    }
+    .status-btn {
+      width: 40px;
+      padding: 6px 0;
+      border-radius: var(--rad-inner);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 4px;
+      cursor: pointer;
+      color: var(--bar-sub);
+      transition: background 140ms var(--ease), color 140ms var(--ease);
+    }
+    .status-btn:hover {
+      background: var(--bar-raised);
+      color: var(--bar-text);
+    }
+    .status-tag {
+      font-family: var(--mono);
+      font-size: 10px;
+      line-height: 1;
+      color: var(--bar-muted);
+    }
+    .clock-block {
+      width: 40px;
+      padding: 6px 0;
+      border-radius: var(--rad-inner);
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 1px;
+      cursor: pointer;
+      font-family: var(--mono);
+      font-variant-numeric: tabular-nums;
+      transition: background 140ms var(--ease);
+    }
+    .clock-block:hover {
+      background: var(--bar-raised);
+    }
+    .clock-hh, .clock-mm {
+      font-size: 15px;
+      font-weight: 500;
+      line-height: 1.12;
+      color: var(--bar-text);
+    }
+    .clock-rule {
+      font-size: 9px;
+      line-height: 0.7;
+      color: var(--bar-muted);
+      margin: 2px 0;
+    }
+    .clock-date {
+      font-size: 10px;
+      line-height: 1.2;
+      color: var(--bar-muted);
+      margin-top: 2px;
+    }
+
+    /* Tooltip to the right of hovered app */
+    .dock-tip {
+      position: absolute;
+      left: calc(var(--bar-w) + 16px);
+      top: 0;
+      padding: 6px 10px;
+      border-radius: var(--rad-ctrl);
+      background: var(--bar-bg);
+      border: 1px solid var(--bar-line);
+      color: var(--bar-text);
+      font-family: var(--mono);
+      font-size: 12px;
+      white-space: nowrap;
+      box-shadow: var(--shadow);
+      pointer-events: none;
+      opacity: 0;
+      transform: translateX(-4px);
+      transition: opacity 140ms var(--ease), transform 140ms var(--ease);
+      z-index: 40;
+    }
+    .dock-tip.show {
+      opacity: 1;
+      transform: translateX(0);
+    }
+
+    /* =====================================================================
+       RIGHT-OPENING POPOVERS (Start / Home Pill / Quick Settings)
+       ===================================================================== */
+    .popover {
+      position: absolute;
+      left: calc(var(--bar-w) + 20px);
+      top: 50%;
+      transform: translateY(-50%) translateX(-6px);
+      width: 348px;
+      background: var(--bar-bg);
+      border: 1px solid var(--bar-line);
+      border-radius: var(--rad-outer);
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(22px);
+      -webkit-backdrop-filter: blur(22px);
+      padding: 16px;
+      color: var(--bar-text);
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 180ms var(--ease), transform 200ms var(--ease);
+      z-index: 35;
+    }
+    .popover.open {
+      opacity: 1;
+      pointer-events: auto;
+      transform: translateY(-50%) translateX(0);
+    }
+
+    .pop-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-bottom: 12px;
+      margin-bottom: 12px;
+      border-bottom: 1px solid var(--bar-line);
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--bar-sub);
+    }
+    .pop-head-title {
+      color: var(--bar-text);
+      font-weight: 500;
+    }
+
+    .search-box {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 8px 12px;
+      border-radius: var(--rad-inner);
+      background: var(--bar-surface);
+      border: 1px solid var(--bar-line);
+      font-family: var(--mono);
+      font-size: 13px;
+      color: var(--bar-text);
+      margin-bottom: 12px;
+    }
+    .search-prompt { color: var(--accent); }
+    .search-placeholder { color: var(--bar-muted); }
+
+    .pop-list {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .pop-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 10px;
+      border-radius: var(--rad-ctrl);
+      font-family: var(--font-ui);
+      font-size: 13px;
+      color: var(--bar-sub);
+      cursor: pointer;
+      transition: background 140ms var(--ease), color 140ms var(--ease);
+    }
+    .pop-row:hover, .pop-row.selected {
+      background: var(--bar-raised);
+      color: var(--bar-text);
+    }
+    .pop-row-left {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+    }
+    .pop-key {
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--bar-muted);
+      font-variant-numeric: tabular-nums;
+    }
+    .pop-row.selected .pop-key {
+      color: var(--accent);
+    }
+
+    /* Home popover music + ascii meters */
+    .music-card {
+      display: grid;
+      grid-template-columns: 56px 1fr;
+      gap: 12px;
+      padding: 12px;
+      border-radius: var(--rad-inner);
+      background: var(--bar-surface);
+      border: 1px solid var(--bar-line);
+      margin-bottom: 12px;
+    }
+    .music-art-canvas {
+      width: 56px;
+      height: 56px;
+      border-radius: var(--rad-ctrl);
+      background: var(--bar-raised);
+      display: block;
+    }
+    .music-meta {
+      display: flex;
+      flex-direction: column;
+      justify-content: center;
+      gap: 4px;
+      min-width: 0;
+    }
+    .music-title {
+      font-family: var(--font-ui);
+      font-size: 13px;
+      font-weight: 500;
+      color: var(--bar-text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+    .music-artist {
+      font-size: 12px;
+      color: var(--bar-muted);
+    }
+    .ascii-bar {
+      font-family: var(--mono);
+      font-size: 11px;
+      letter-spacing: 0.04em;
+      color: var(--accent);
+      margin-top: 4px;
+      font-variant-numeric: tabular-nums;
+    }
+    .ascii-bar .dim { color: var(--bar-muted); }
+
+    .meter-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 8px 10px;
+      border-radius: var(--rad-ctrl);
+      background: var(--bar-surface);
+      border: 1px solid var(--bar-line);
+      font-family: var(--mono);
+      font-size: 12px;
+      font-variant-numeric: tabular-nums;
+      margin-bottom: 8px;
+    }
+    .meter-row:last-child { margin-bottom: 0; }
+    .meter-label { color: var(--bar-sub); }
+    .meter-val { color: var(--bar-text); }
+
+    /* Alt+Tab Switcher simulation */
+    .switcher {
+      position: absolute;
+      left: 50%;
+      top: 50%;
+      transform: translate(-50%, -50%) scale(0.97);
+      width: 560px;
+      max-width: calc(100% - 140px);
+      background: var(--bar-bg);
+      border: 1px solid var(--bar-line);
+      border-radius: var(--rad-outer);
+      box-shadow: var(--shadow);
+      backdrop-filter: blur(22px);
+      padding: 16px;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 180ms var(--ease), transform 180ms var(--ease);
+      z-index: 45;
+    }
+    .switcher.open {
+      opacity: 1;
+      pointer-events: auto;
+      transform: translate(-50%, -50%) scale(1);
+    }
+    .switcher-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 8px;
+    }
+    .sw-tile {
+      border-radius: var(--rad-inner);
+      background: var(--bar-surface);
+      border: 1px solid var(--bar-line);
+      padding: 8px;
+      cursor: pointer;
+      transition: border-color 140ms var(--ease), background 140ms var(--ease);
+    }
+    .sw-tile:hover, .sw-tile.active {
+      border-color: var(--accent);
+      background: var(--bar-raised);
+    }
+    .sw-head {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-family: var(--mono);
+      font-size: 11px;
+      color: var(--bar-sub);
+      margin-bottom: 8px;
+    }
+    .sw-tile.active .sw-head { color: var(--bar-text); }
+    .sw-thumb {
+      height: 76px;
+      border-radius: 6px;
+      background: var(--desk-bg);
+      border: 1px solid var(--bar-line);
+      padding: 8px;
+      font-family: var(--mono);
+      font-size: 10px;
+      color: var(--bar-muted);
+      line-height: 1.5;
+      overflow: hidden;
+    }
+
+    /* =====================================================================
+       INSPECTOR PANEL (Right column)
+       ===================================================================== */
+    .inspector {
+      background: var(--ui-bar);
+      border-left: 1px solid var(--ui-line);
+      padding: 24px 20px;
+      display: flex;
+      flex-direction: column;
+      gap: 20px;
+      overflow-y: auto;
+    }
+    .insp-kicker {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--ui-muted);
+      font-variant-numeric: tabular-nums;
+      margin-bottom: 4px;
+    }
+    .insp-title {
+      font-size: 20px;
+      font-weight: 500;
+      color: var(--ui-text);
+      line-height: 1.25;
+      margin-bottom: 8px;
+    }
+    .insp-desc {
+      font-size: 13px;
+      color: var(--ui-sub);
+      line-height: 1.55;
+    }
+
+    .spec-list {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+      border-top: 1px solid var(--ui-line);
+      padding-top: 16px;
+    }
+    .spec-row {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      gap: 12px;
+      font-size: 12px;
+    }
+    .spec-k { color: var(--ui-muted); }
+    .spec-v {
+      font-family: var(--mono);
+      color: var(--ui-text);
+      text-align: right;
+    }
+
+    .palette-row {
+      display: grid;
+      grid-template-columns: repeat(4, 1fr);
+      gap: 8px;
+    }
+    .swatch-card {
+      border-radius: 8px;
+      border: 1px solid var(--ui-line);
+      overflow: hidden;
+      background: #101012;
+    }
+    .swatch-fill { height: 28px; }
+    .swatch-hex {
+      padding: 4px 6px;
+      font-family: var(--mono);
+      font-size: 10px;
+      color: var(--ui-sub);
+      text-align: center;
+    }
+
+    .try-box {
+      border-top: 1px solid var(--ui-line);
+      padding-top: 16px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    .try-title {
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--ui-muted);
+    }
+    .try-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+    .try-btn {
+      appearance: none;
+      border: 1px solid var(--ui-line);
+      background: #1a1a1d;
+      color: var(--ui-text);
+      font-family: var(--mono);
+      font-size: 12px;
+      padding: 8px 10px;
+      border-radius: 8px;
+      cursor: pointer;
+      text-align: left;
+      transition: background 140ms var(--ease), border-color 140ms var(--ease);
+    }
+    .try-btn:hover {
+      background: #232327;
+      border-color: rgba(237, 237, 237, 0.18);
+    }
+    .try-btn.active {
+      border-color: rgba(237, 237, 237, 0.32);
+      background: #28282d;
+    }
+
+    /* =====================================================================
+       COMPARE ALL 5 VIEW
+       ===================================================================== */
+    .compare-grid {
+      display: none;
+      grid-template-columns: repeat(5, 1fr);
+      height: 100%;
+      overflow: hidden;
+    }
+    .stage.compare-mode .desktop,
+    .stage.compare-mode .inspector {
+      display: none;
+    }
+    .stage.compare-mode .compare-grid {
+      display: grid;
+    }
+
+    .compare-col {
+      position: relative;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: space-between;
+      padding: 20px 12px 16px;
+      background-color: var(--desk-bg);
+      background-image:
+        linear-gradient(to right, var(--desk-grid) 1px, transparent 1px),
+        linear-gradient(to bottom, var(--desk-grid) 1px, transparent 1px);
+      background-size: 24px 24px;
+      border-right: 1px solid var(--ui-line);
+      cursor: pointer;
+      transition: opacity 160ms var(--ease);
+    }
+    .compare-col:last-child { border-right: none; }
+    .compare-col .dock-static {
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      gap: 8px;
+      margin: auto 0;
+    }
+    .compare-label {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: 10px;
+      background: var(--bar-bg);
+      border: 1px solid var(--bar-line);
+      color: var(--bar-text);
+      font-family: var(--mono);
+      font-size: 12px;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+    }
+    .compare-label span:last-child {
+      color: var(--accent);
+      font-size: 11px;
+    }
+
+    /* Footer */
+    .footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 0 24px;
+      background: var(--ui-bar);
+      border-top: 1px solid var(--ui-line);
+      font-family: var(--mono);
+      font-size: 12px;
+      color: var(--ui-muted);
+    }
+    .footer-keys {
+      display: flex;
+      gap: 16px;
+    }
+    .kbd {
+      padding: 2px 6px;
+      border-radius: 4px;
+      background: #101012;
+      border: 1px solid var(--ui-line);
+      color: var(--ui-sub);
+      margin-right: 6px;
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header class="topbar">
+      <div class="brand">
+        <span class="brand-name">smooth / left-dock</span>
+        <span class="brand-sub">5 вариантов ASCII-стиля</span>
+      </div>
+
+      <nav class="tabs" id="tabs" aria-label="Выбор стиля">
+        <button class="tab active" data-theme="1"><span class="tab-swatch" style="background:#e5a00d"></span><span class="tab-num">01</span>Графит</button>
+        <button class="tab" data-theme="2"><span class="tab-swatch" style="background:#d96b43"></span><span class="tab-num">02</span>Бумага</button>
+        <button class="tab" data-theme="3"><span class="tab-swatch" style="background:#5b9cf6"></span><span class="tab-num">03</span>Телеметрия</button>
+        <button class="tab" data-theme="4"><span class="tab-swatch" style="background:#4cc38a"></span><span class="tab-num">04</span>Чистый TUI</button>
+        <button class="tab" data-theme="5"><span class="tab-swatch" style="background:#1d4ed8"></span><span class="tab-num">05</span>Светлый чертёж</button>
+      </nav>
+
+      <div class="controls">
+        <button class="ctrl-btn" id="btn-autohide">Автоскрытие: выкл</button>
+        <button class="ctrl-btn" id="btn-alttab">Alt+Tab</button>
+        <button class="ctrl-btn" id="btn-compare">Сравнить все 5</button>
+      </div>
+    </header>
+
+    <main class="stage" id="stage">
+      <!-- Interactive Desktop Preview -->
+      <section class="desktop theme-1" id="desktop">
+        <div class="edge-zone" id="edge-zone"></div>
+        <div class="edge-hint">← подведи курсор к левому краю</div>
+
+        <div class="mock-window">
+          <div class="mock-titlebar">
+            <span>smooth / crates / shell / src / views / bar.rs</span>
+            <span>utf-8 · rust</span>
+          </div>
+          <div class="mock-body">
+            <div><span class="k">pub const</span> BAR_W: f32 = <span class="a">52.0</span>;</div>
+            <div><span class="k">pub fn</span> edge_vertical(edge: Edge) -&gt; bool {</div>
+            <div>&nbsp;&nbsp;matches!(edge, Edge::Left)</div>
+            <div>}</div>
+            <div>&nbsp;</div>
+            <div>// Нажми на Пуск, пилюлю или часы на панели слева,</div>
+            <div>// чтобы увидеть правые панели, ASCII-метрики и автоскрытие.</div>
+          </div>
+        </div>
+
+        <!-- Left Vertical Dock -->
+        <div class="dock-wrap" id="dock-wrap">
+          <!-- Apps Island -->
+          <div class="island" id="island-apps">
+            <div class="slot" id="slot-start" data-tip="Пуск" data-action="start">
+              <div class="slot-icon"><span class="start-glyph" id="start-glyph">[∷]</span></div>
+            </div>
+            <div class="dock-sep"></div>
+            <div class="slot running-active" data-tip="Проводник (исправлена иконка)">
+              <span class="ind"></span>
+              <div class="slot-icon">
+                <!-- Clean Windows 11 Folder icon SVG -->
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+                  <path d="M3 6.5C3 5.4 3.9 4.5 5 4.5H9.6L11.4 6.5H19C20.1 6.5 21 7.4 21 8.5V17.5C21 18.6 20.1 19.5 19 19.5H5C3.9 19.5 3 18.6 3 17.5V6.5Z" fill="#E8B931"/>
+                  <path d="M3 9.5H21V17.5C21 18.6 20.1 19.5 19 19.5H5C3.9 19.5 3 18.6 3 17.5V9.5Z" fill="#F5CC4F"/>
+                </svg>
+              </div>
+            </div>
+            <div class="slot multi" data-tip="Windows Terminal · 2 окна">
+              <span class="ind"></span>
+              <div class="slot-icon">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+                  <rect x="3" y="4" width="18" height="16" rx="3" fill="#2A2D34" stroke="currentColor" stroke-opacity="0.25"/>
+                  <path d="M7.5 9.5L10.5 12L7.5 14.5" stroke="#EDEDED" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/>
+                  <path d="M12.5 14.5H16.5" stroke="#EDEDED" stroke-width="1.8" stroke-linecap="round"/>
+                </svg>
+              </div>
+            </div>
+            <div class="slot" data-tip="Dia Browser">
+              <span class="ind"></span>
+              <div class="slot-icon">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+                  <path d="M4 15.5C4 10.8 7.6 7 12 7C16.4 7 20 10.8 20 15.5C17.4 14.2 14.8 13.6 12 13.6C9.2 13.6 6.6 14.2 4 15.5Z" fill="#F2C94C"/>
+                </svg>
+              </div>
+            </div>
+            <div class="slot" data-tip="Visual Studio Code">
+              <span class="ind"></span>
+              <div class="slot-icon">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+                  <path d="M16.8 3.5L20.5 5.3V18.7L16.8 20.5L8.6 13.8L5.2 16.4L3.5 15.5V8.5L5.2 7.6L8.6 10.2L16.8 3.5Z" fill="#3B9AE1"/>
+                </svg>
+              </div>
+            </div>
+            <div class="slot" data-tip="Telegram">
+              <div class="slot-icon">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+                  <circle cx="12" cy="12" r="9" fill="#2AABEE"/>
+                  <path d="M16.2 8.2L7.3 11.7L10.3 12.8L14.8 9.8L11.5 13.4L14.8 15.8L16.2 8.2Z" fill="#FFFFFF"/>
+                </svg>
+              </div>
+            </div>
+            <div class="slot" data-tip="Discord">
+              <div class="slot-icon">
+                <svg width="22" height="22" viewBox="0 0 24 24" fill="none">
+                  <rect x="3.5" y="5" width="17" height="14" rx="5" fill="#5865F2"/>
+                  <circle cx="9.2" cy="12" r="1.5" fill="#FFFFFF"/>
+                  <circle cx="14.8" cy="12" r="1.5" fill="#FFFFFF"/>
+                </svg>
+              </div>
+            </div>
+          </div>
+
+          <!-- Compact Pill Island (with live 8fps unslop glyph canvas + Braille meter) -->
+          <div class="island island-pill" id="island-pill" data-tip="Пилюля · Музыка и Home" data-action="home">
+            <canvas class="pill-glyph-canvas" id="pill-canvas" width="64" height="64"></canvas>
+            <span class="pill-braille" id="pill-braille">⣀⣤⣶⣿</span>
+          </div>
+
+          <!-- Status + Stacked Clock Island at bottom -->
+          <div class="island island-status" id="island-status">
+            <div class="status-btn" data-tip="Быстрые настройки" data-action="quick" id="status-quick">
+              <span class="status-tag" id="tag-net">net</span>
+              <span class="status-tag" id="tag-vol">72%</span>
+            </div>
+            <div class="dock-sep"></div>
+            <div class="clock-block" data-tip="Часы и Home" data-action="home">
+              <span class="clock-hh" id="clock-hh">14</span>
+              <span class="clock-rule" id="clock-rule">──</span>
+              <span class="clock-mm" id="clock-mm">44</span>
+              <span class="clock-date" id="clock-date">сб·26</span>
+            </div>
+          </div>
+
+          <div class="dock-tip" id="dock-tip">Проводник</div>
+        </div>
+
+        <!-- Popover: Start -->
+        <div class="popover" id="pop-start">
+          <div class="pop-head">
+            <span class="pop-head-title" id="pop-start-title">Пуск</span>
+            <span>win</span>
+          </div>
+          <div class="search-box">
+            <span class="search-prompt" id="search-prompt">&gt;_</span>
+            <span class="search-placeholder">Поиск приложений и файлов</span>
+          </div>
+          <div class="pop-list">
+            <div class="pop-row selected">
+              <span class="pop-row-left"><span>Проводник</span></span>
+              <span class="pop-key">enter</span>
+            </div>
+            <div class="pop-row">
+              <span class="pop-row-left"><span>Windows Terminal</span></span>
+              <span class="pop-key">app</span>
+            </div>
+            <div class="pop-row">
+              <span class="pop-row-left"><span>Visual Studio Code</span></span>
+              <span class="pop-key">app</span>
+            </div>
+            <div class="pop-row">
+              <span class="pop-row-left"><span>Таймер 25 мин</span></span>
+              <span class="pop-key">timer 25</span>
+            </div>
+          </div>
+        </div>
+
+        <!-- Popover: Home / Pill -->
+        <div class="popover" id="pop-home">
+          <div class="pop-head">
+            <span class="pop-head-title">Сейчас играет</span>
+            <span>home</span>
+          </div>
+          <div class="music-card">
+            <canvas class="music-art-canvas" id="home-canvas" width="112" height="112"></canvas>
+            <div class="music-meta">
+              <div class="music-title">Nils Frahm — Says</div>
+              <div class="music-artist">Spaces · 03:42 / 08:18</div>
+              <div class="ascii-bar" id="music-ascii-bar">▰▰▰▰▰<span class="dim">▱▱▱▱▱▱▱</span></div>
+            </div>
+          </div>
+          <div class="meter-row">
+            <span class="meter-label">Фокус</span>
+            <span class="meter-val">24:18</span>
+          </div>
+          <div class="meter-row">
+            <span class="meter-label">Буфер обмена</span>
+            <span class="meter-val">12 записей · win+v</span>
+          </div>
+        </div>
+
+        <!-- Popover: Quick Settings -->
+        <div class="popover" id="pop-quick">
+          <div class="pop-head">
+            <span class="pop-head-title">Система</span>
+            <span>win+a</span>
+          </div>
+          <div class="meter-row">
+            <span class="meter-label">Звук</span>
+            <span class="meter-val" id="quick-vol-bar">▰▰▰▰▰▰▰<span class="dim">▱▱▱</span> 72%</span>
+          </div>
+          <div class="meter-row">
+            <span class="meter-label">Яркость</span>
+            <span class="meter-val" id="quick-bri-bar">▰▰▰▰▰▰▰▰<span class="dim">▱▱</span> 84%</span>
+          </div>
+          <div class="meter-row">
+            <span class="meter-label">Сеть</span>
+            <span class="meter-val">Ethernet · 1 Gbps</span>
+          </div>
+          <div class="meter-row">
+            <span class="meter-label">ЦП / Память</span>
+            <span class="meter-val" id="quick-spark">⣀⣤▃▅▆▄ 18% · 14.2 GB</span>
+          </div>
+        </div>
+
+        <!-- Alt+Tab Switcher (demonstrating zero edge beam) -->
+        <div class="switcher" id="switcher">
+          <div class="pop-head">
+            <span class="pop-head-title">Переключение окон</span>
+            <span>alt+tab · без синего луча на краю</span>
+          </div>
+          <div class="switcher-grid">
+            <div class="sw-tile active">
+              <div class="sw-head"><span>Проводник</span><span>1</span></div>
+              <div class="sw-thumb">P:\gameDev\smooth<br>├── crates/<br>└── docs/</div>
+            </div>
+            <div class="sw-tile">
+              <div class="sw-head"><span>Terminal</span><span>2</span></div>
+              <div class="sw-thumb">$ cargo test<br>176 passed; 0 failed<br>finished in 0.61s</div>
+            </div>
+            <div class="sw-tile">
+              <div class="sw-head"><span>Dia Browser</span><span>3</span></div>
+              <div class="sw-thumb">heydamir/unslop<br>quiet chrome,<br>one bright element</div>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      <!-- Right Inspector -->
+      <aside class="inspector" id="inspector">
+        <div>
+          <div class="insp-kicker" id="insp-kicker">Вариант 01 из 05</div>
+          <h1 class="insp-title" id="insp-title">Графит и тушь</h1>
+          <p class="insp-desc" id="insp-desc"></p>
+        </div>
+
+        <div class="palette-row" id="palette-row"></div>
+
+        <div class="spec-list" id="spec-list"></div>
+
+        <div class="try-box">
+          <div class="try-title">Проверить панели</div>
+          <div class="try-grid">
+            <button class="try-btn" data-open="start">Пуск</button>
+            <button class="try-btn" data-open="home">Пилюля / Home</button>
+            <button class="try-btn" data-open="quick">Система</button>
+            <button class="try-btn" data-open="none">Закрыть</button>
+          </div>
+        </div>
+      </aside>
+
+      <!-- Compare All 5 Overview -->
+      <section class="compare-grid" id="compare-grid"></section>
+    </main>
+
+    <footer class="footer">
+      <div class="footer-keys">
+        <span><span class="kbd">1–5</span>переключить стиль</span>
+        <span><span class="kbd">C</span>сравнить все 5</span>
+        <span><span class="kbd">H</span>автоскрытие</span>
+      </div>
+      <span>unslop by @heydamir · CC BY 4.0</span>
+    </footer>
+  </div>
+
+  <script>
+    const THEMES = {
+      1: {
+        num: "01",
+        name: "Графит и тушь",
+        short: "Графит",
+        desc: "Спокойный графит с тёплым янтарным акцентом и точной моноширинной сеткой. Знак Пуска [∷], живая Braille-волна в пилюле и аккуратные табличные цифры часов.",
+        start: "[∷]",
+        rule: "──",
+        date: "сб·26",
+        net: "net",
+        vol: "72%",
+        prompt: ">_",
+        barOn: "▰",
+        barOff: "▱",
+        glyphChars: ".:|+▪",
+        accent: "#e5a00d",
+        palette: [
+          { hex: "#131416", bg: "#131416" },
+          { hex: "#1b1b1e", bg: "#1b1b1e" },
+          { hex: "#ededed", bg: "#ededed" },
+          { hex: "#e5a00d", bg: "#e5a00d" },
+        ],
+        specs: [
+          ["Палитра", "Graphite + Signal Amber"],
+          ["Шрифт", "Cascadia Mono"],
+          ["Радиусы", "16 / 10 / 8 px"],
+          ["Пуск", "[∷] (поворот 90°)"],
+          ["Пилюля", "Braille ⣀⣤⣶⣿ + глифы"],
+          ["Индикаторы", "Вертикальный штрих 3px"],
+        ],
+      },
+      2: {
+        num: "02",
+        name: "Тёплая бумага и типографика",
+        short: "Бумага",
+        desc: "Тёплая тёмная палитра в духе журнальной вёрстки с терракотовым акцентом. Мягкий контраст для глаз, типографский знак ※ и нотные глифы на обложке трека.",
+        start: "※",
+        rule: "··",
+        date: "26 дек",
+        net: "lan",
+        vol: "72",
+        prompt: "›",
+        barOn: "═",
+        barOff: "─",
+        glyphChars: "·:cdeg",
+        accent: "#d96b43",
+        palette: [
+          { hex: "#161412", bg: "#161412" },
+          { hex: "#211f1c", bg: "#211f1c" },
+          { hex: "#efe9de", bg: "#efe9de" },
+          { hex: "#d96b43", bg: "#d96b43" },
+        ],
+        specs: [
+          ["Палитра", "Warm Paper + Terracotta"],
+          ["Шрифт", "Segoe UI + Cascadia Mono"],
+          ["Радиусы", "14 / 8 / 8 px"],
+          ["Пуск", "Типографский знак ※"],
+          ["Пилюля", "Нотные глифы + ═══───"],
+          ["Индикаторы", "Компактная тёплая метка"],
+        ],
+      },
+      3: {
+        num: "03",
+        name: "Ночной прибор (Телеметрия)",
+        short: "Телеметрия",
+        desc: "Глубокий чернильный фон и чистый кобальт без неонового свечения. Чёткие приборные деления, верхняя грань 1px и живая матрица телеметрии в пилюле.",
+        start: "⊞",
+        rule: "··",
+        date: "26.12",
+        net: "1G",
+        vol: "72%",
+        prompt: "::",
+        barOn: "▪",
+        barOff: "·",
+        glyphChars: " .·:|+▪",
+        accent: "#5b9cf6",
+        palette: [
+          { hex: "#080a10", bg: "#080a10" },
+          { hex: "#131824", bg: "#131824" },
+          { hex: "#eef0f5", bg: "#eef0f5" },
+          { hex: "#5b9cf6", bg: "#5b9cf6" },
+        ],
+        specs: [
+          ["Палитра", "Deep Ink + Sky Cobalt"],
+          ["Шрифт", "Cascadia Mono"],
+          ["Радиусы", "10 / 6 / 6 px"],
+          ["Пуск", "Приборная сетка ⊞"],
+          ["Пилюля", "Глифы телеметрии 8 fps"],
+          ["Индикаторы", "Ступенчатый штрих"],
+        ],
+      },
+      4: {
+        num: "04",
+        name: "Чистый TUI (Box-Drawing)",
+        short: "Чистый TUI",
+        desc: "Эстетика современных терминалов Neovim и Ghostty: строгие 4px углы, уголковые засечки по контуру островков, командный промпт >_ и спокойный шалфейный акцент.",
+        start: ">_",
+        rule: "──",
+        date: "26/12",
+        net: "[ok]",
+        vol: "[72]",
+        prompt: "$",
+        barOn: "█",
+        barOff: "░",
+        glyphChars: ".:/{}#",
+        accent: "#4cc38a",
+        palette: [
+          { hex: "#101112", bg: "#101112" },
+          { hex: "#18181a", bg: "#18181a" },
+          { hex: "#e8e8ea", bg: "#e8e8ea" },
+          { hex: "#4cc38a", bg: "#4cc38a" },
+        ],
+        specs: [
+          ["Палитра", "Charcoal + Moss Sage"],
+          ["Шрифт", "Cascadia Mono (100%)"],
+          ["Радиусы", "4 / 4 / 4 px"],
+          ["Пуск", "Промпт >_"],
+          ["Пилюля", "Кодовые глифы + ███░░"],
+          ["Индикаторы", "Чёткая черта 2px"],
+        ],
+      },
+      5: {
+        num: "05",
+        name: "Светлый чертёж (Daylight)",
+        short: "Светлый чертёж",
+        desc: "Светлая архитектурная бумага с чертёжным синим акцентом в духе Дитера Рамса. Тонкие волосяные линии, высокая читаемость днём и аккуратные Braille-точки.",
+        start: "⌖",
+        rule: "──",
+        date: "26·12",
+        net: "lan",
+        vol: "72%",
+        prompt: "→",
+        barOn: "■",
+        barOff: "□",
+        glyphChars: " ⠄⠆⠇⠏⠟⠿",
+        accent: "#1d4ed8",
+        palette: [
+          { hex: "#eeeae1", bg: "#eeeae1" },
+          { hex: "#ffffff", bg: "#ffffff" },
+          { hex: "#1f1b16", bg: "#1f1b16" },
+          { hex: "#1d4ed8", bg: "#1d4ed8" },
+        ],
+        specs: [
+          ["Палитра", "Warm Light + Blueprint"],
+          ["Шрифт", "Cascadia Mono + Segoe"],
+          ["Радиусы", "12 / 8 / 6 px"],
+          ["Пуск", "Перекрестие ⌖"],
+          ["Пилюля", "Плотность Braille-точек"],
+          ["Индикаторы", "Тёмный штрих + синий"],
+        ],
+      },
+    };
+
+    let activeTheme = 1;
+    let activePop = "home";
+    let autohide = false;
+    let alttab = false;
+    let compare = false;
+
+    const desktop = document.getElementById("desktop");
+    const stage = document.getElementById("stage");
+    const dockWrap = document.getElementById("dock-wrap");
+    const dockTip = document.getElementById("dock-tip");
+    const edgeZone = document.getElementById("edge-zone");
+    const switcher = document.getElementById("switcher");
+
+    function applyTheme(id) {
+      activeTheme = id;
+      const t = THEMES[id];
+      desktop.className = `desktop theme-${id}` + (autohide ? " autohide" : "") + (autohide && !dockHovered ? " is-hidden" : "");
+
+      document.querySelectorAll(".tab").forEach((b) => b.classList.toggle("active", Number(b.dataset.theme) === id));
+      document.getElementById("start-glyph").textContent = t.start;
+      document.getElementById("clock-rule").textContent = t.rule;
+      document.getElementById("clock-date").textContent = t.date;
+      document.getElementById("tag-net").textContent = t.net;
+      document.getElementById("tag-vol").textContent = t.vol;
+      document.getElementById("search-prompt").textContent = t.prompt;
+
+      const makeBar = (n, total) => `${t.barOn.repeat(n)}<span class="dim">${t.barOff.repeat(total - n)}</span>`;
+      document.getElementById("music-ascii-bar").innerHTML = makeBar(5, 12);
+      document.getElementById("quick-vol-bar").innerHTML = `${makeBar(7, 10)} 72%`;
+      document.getElementById("quick-bri-bar").innerHTML = `${makeBar(8, 10)} 84%`;
+
+      // Update inspector
+      document.getElementById("insp-kicker").textContent = `Вариант ${t.num} из 05`;
+      document.getElementById("insp-title").textContent = t.name;
+      document.getElementById("insp-desc").textContent = t.desc;
+
+      document.getElementById("palette-row").innerHTML = t.palette
+        .map((p) => `<div class="swatch-card"><div class="swatch-fill" style="background:${p.bg}"></div><div class="swatch-hex">${p.hex}</div></div>`)
+        .join("");
+
+      document.getElementById("spec-list").innerHTML = t.specs
+        .map(([k, v]) => `<div class="spec-row"><span class="spec-k">${k}</span><span class="spec-v">${v}</span></div>`)
+        .join("");
+    }
+
+    function openPopover(which) {
+      activePop = which;
+      ["start", "home", "quick"].forEach((k) => {
+        document.getElementById(`pop-${k}`).classList.toggle("open", k === which);
+      });
+      document.getElementById("slot-start").classList.toggle("start-open", which === "start");
+      document.querySelectorAll(".try-btn").forEach((b) => b.classList.toggle("active", b.dataset.open === which));
+    }
+
+    // Centered vertical magnification (matches our Rust fix!)
+    const appSlots = [...document.querySelectorAll("#island-apps .slot")];
+    const islandApps = document.getElementById("island-apps");
+    islandApps.addEventListener("mousemove", (e) => {
+      const rect = islandApps.getBoundingClientRect();
+      const my = e.clientY - rect.top;
+      appSlots.forEach((slot) => {
+        const sr = slot.getBoundingClientRect();
+        const cy = sr.top - rect.top + sr.height / 2;
+        const d = Math.max(0, 1 - Math.abs(cy - my) / 96);
+        const s = 1 + 0.24 * d * d * (3 - 2 * d);
+        slot.querySelector(".slot-icon").style.transform = `scale(${s.toFixed(3)})`;
+      });
+    });
+    islandApps.addEventListener("mouseleave", () => {
+      appSlots.forEach((slot) => {
+        slot.querySelector(".slot-icon").style.transform = "scale(1)";
+      });
+    });
+
+    // Tooltip positioning to the right of hovered slot
+    dockWrap.querySelectorAll("[data-tip]").forEach((el) => {
+      el.addEventListener("mouseenter", () => {
+        const dr = dockWrap.getBoundingClientRect();
+        const er = el.getBoundingClientRect();
+        dockTip.textContent = el.dataset.tip;
+        dockTip.style.top = `${Math.round(er.top - dr.top + er.height / 2 - 14)}px`;
+        dockTip.classList.add("show");
+      });
+      el.addEventListener("mouseleave", () => dockTip.classList.remove("show"));
+      if (el.dataset.action) {
+        el.addEventListener("click", () => {
+          openPopover(activePop === el.dataset.action ? "none" : el.dataset.action);
+        });
+      }
+    });
+
+    // Auto-hide behavior
+    let dockHovered = false;
+    function setAutohide(on) {
+      autohide = on;
+      const btn = document.getElementById("btn-autohide");
+      btn.classList.toggle("on", on);
+      btn.textContent = on ? "Автоскрытие: вкл" : "Автоскрытие: выкл";
+      desktop.classList.toggle("autohide", on);
+      desktop.classList.toggle("is-hidden", on);
+      if (on) openPopover("none");
+    }
+    edgeZone.addEventListener("mouseenter", () => {
+      if (!autohide) return;
+      dockHovered = true;
+      desktop.classList.remove("is-hidden");
+    });
+    dockWrap.addEventListener("mouseenter", () => { dockHovered = true; });
+    desktop.addEventListener("mousemove", (e) => {
+      if (!autohide || activePop !== "none") return;
+      const r = desktop.getBoundingClientRect();
+      if (e.clientX - r.left > 96) {
+        dockHovered = false;
+        desktop.classList.add("is-hidden");
+      }
+    });
+
+    // Alt+Tab switcher preview
+    document.getElementById("btn-alttab").addEventListener("click", () => {
+      alttab = !alttab;
+      document.getElementById("btn-alttab").classList.toggle("on", alttab);
+      switcher.classList.toggle("open", alttab);
+      if (alttab) openPopover("none");
+    });
+    document.querySelectorAll(".sw-tile").forEach((tile) => {
+      tile.addEventListener("mouseenter", () => {
+        document.querySelectorAll(".sw-tile").forEach((x) => x.classList.remove("active"));
+        tile.classList.add("active");
+      });
+    });
+
+    // Compare all 5 view
+    function buildCompare() {
+      const grid = document.getElementById("compare-grid");
+      grid.innerHTML = "";
+      [1, 2, 3, 4, 5].forEach((id) => {
+        const t = THEMES[id];
+        const col = document.createElement("div");
+        col.className = `compare-col theme-${id}`;
+        col.innerHTML = `
+          <div class="dock-static">
+            <div class="island">
+              <div class="slot"><div class="slot-icon"><span class="start-glyph">${t.start}</span></div></div>
+              <div class="dock-sep"></div>
+              <div class="slot running-active"><span class="ind"></span><div class="slot-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M3 6.5C3 5.4 3.9 4.5 5 4.5H9.6L11.4 6.5H19C20.1 6.5 21 7.4 21 8.5V17.5C21 18.6 20.1 19.5 19 19.5H5C3.9 19.5 3 18.6 3 17.5V6.5Z" fill="#E8B931"/><path d="M3 9.5H21V17.5C21 18.6 20.1 19.5 19 19.5H5C3.9 19.5 3 18.6 3 17.5V9.5Z" fill="#F5CC4F"/></svg></div></div>
+              <div class="slot multi"><span class="ind"></span><div class="slot-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none"><rect x="3" y="4" width="18" height="16" rx="3" fill="#2A2D34"/><path d="M7.5 9.5L10.5 12L7.5 14.5" stroke="#EDEDED" stroke-width="1.8" stroke-linecap="round"/><path d="M12.5 14.5H16.5" stroke="#EDEDED" stroke-width="1.8" stroke-linecap="round"/></svg></div></div>
+              <div class="slot"><span class="ind"></span><div class="slot-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M4 15.5C4 10.8 7.6 7 12 7C16.4 7 20 10.8 20 15.5C17.4 14.2 14.8 13.6 12 13.6C9.2 13.6 6.6 14.2 4 15.5Z" fill="#F2C94C"/></svg></div></div>
+              <div class="slot"><div class="slot-icon"><svg width="20" height="20" viewBox="0 0 24 24" fill="none"><path d="M16.8 3.5L20.5 5.3V18.7L16.8 20.5L8.6 13.8L5.2 16.4L3.5 15.5V8.5L5.2 7.6L8.6 10.2L16.8 3.5Z" fill="#3B9AE1"/></svg></div></div>
+            </div>
+            <div class="island island-pill">
+              <span class="pill-braille">⣀⣤⣶⣿</span>
+            </div>
+            <div class="island island-status">
+              <div class="status-btn"><span class="status-tag">${t.net}</span><span class="status-tag">${t.vol}</span></div>
+              <div class="dock-sep"></div>
+              <div class="clock-block">
+                <span class="clock-hh">14</span>
+                <span class="clock-rule">${t.rule}</span>
+                <span class="clock-mm">44</span>
+                <span class="clock-date">${t.date}</span>
+              </div>
+            </div>
+          </div>
+          <div class="compare-label">
+            <span>${t.num} ${t.short}</span>
+            <span>открыть →</span>
+          </div>
+        `;
+        col.addEventListener("click", () => {
+          compare = false;
+          stage.classList.remove("compare-mode");
+          document.getElementById("btn-compare").classList.remove("on");
+          applyTheme(id);
+        });
+        grid.appendChild(col);
+      });
+    }
+
+    // Event wiring
+    document.querySelectorAll(".tab").forEach((b) => b.addEventListener("click", () => {
+      if (compare) {
+        compare = false;
+        stage.classList.remove("compare-mode");
+        document.getElementById("btn-compare").classList.remove("on");
+      }
+      applyTheme(Number(b.dataset.theme));
+    }));
+    document.querySelectorAll(".try-btn").forEach((b) => b.addEventListener("click", () => openPopover(b.dataset.open)));
+    document.getElementById("btn-autohide").addEventListener("click", () => setAutohide(!autohide));
+    document.getElementById("btn-compare").addEventListener("click", () => {
+      compare = !compare;
+      stage.classList.toggle("compare-mode", compare);
+      document.getElementById("btn-compare").classList.toggle("on", compare);
+    });
+
+    window.addEventListener("keydown", (e) => {
+      if (e.key >= "1" && e.key <= "5") applyTheme(Number(e.key));
+      if (e.key.toLowerCase() === "c") document.getElementById("btn-compare").click();
+      if (e.key.toLowerCase() === "h") setAutohide(!autohide);
+      if (e.key === "Escape") {
+        openPopover("none");
+        alttab = false;
+        document.getElementById("btn-alttab").classList.remove("on");
+        switcher.classList.remove("open");
+      }
+    });
+
+    // =====================================================================
+    // UNSLOP LIVE GLYPH EFFECT (8 fps, deliberate, low-motion, zero slop)
+    // =====================================================================
+    const pillCanvas = document.getElementById("pill-canvas");
+    const homeCanvas = document.getElementById("home-canvas");
+    const pillBraille = document.getElementById("pill-braille");
+    const brailleFrames = ["⣀⣤⣶⣿", "⣤⣶⣿⣶", "⣶⣿⣶⣤", "⣿⣶⣤⣀", "⣶⣤⣀⣤", "⣤⣀⣤⣶"];
+
+    function drawGlyphField(canvas, step, cell) {
+      const ctx = canvas.getContext("2d");
+      const t = THEMES[activeTheme];
+      const chars = [...t.glyphChars];
+      const cols = Math.floor(canvas.width / cell);
+      const rows = Math.floor(canvas.height / cell);
+      ctx.clearRect(0, 0, canvas.width, canvas.height);
+      ctx.font = `500 ${cell}px ${getComputedStyle(document.body).getPropertyValue("--mono")}`;
+      ctx.textAlign = "center";
+      ctx.textBaseline = "middle";
+
+      for (let y = 0; y < rows; y++) {
+        for (let x = 0; x < cols; x++) {
+          const nx = (x + 0.5) / cols - 0.5;
+          const ny = (y + 0.5) / rows - 0.5;
+          const dist = Math.hypot(nx, ny);
+          const wave = 0.5 + 0.5 * Math.sin(dist * 7.5 - step * 0.45 + Math.atan2(ny, nx) * 0.5);
+          const lum = Math.max(0, (1 - dist * 1.35) * (0.45 + 0.55 * wave));
+          if (lum < 0.1) continue;
+          const idx = Math.min(chars.length - 1, Math.floor(lum * chars.length));
+          ctx.fillStyle = lum > 0.62 ? t.accent : (activeTheme === 5 ? "rgba(31,27,22,0.45)" : "rgba(237,237,237,0.42)");
+          ctx.fillText(chars[idx], x * cell + cell / 2, y * cell + cell / 2);
+        }
+      }
+    }
+
+    let step = 0;
+    let lastTick = 0;
+    function tick(now) {
+      requestAnimationFrame(tick);
+      if (now - lastTick < 125) return; // 8 fps per unslop/effects.md
+      lastTick = now;
+      step++;
+      drawGlyphField(pillCanvas, step, 10);
+      drawGlyphField(homeCanvas, step, 14);
+      pillBraille.textContent = brailleFrames[step % brailleFrames.length];
+    }
+
+    // Live clock
+    function updateClock() {
+      const d = new Date();
+      const pad = (n) => String(n).padStart(2, "0");
+      document.getElementById("clock-hh").textContent = pad(d.getHours());
+      document.getElementById("clock-mm").textContent = pad(d.getMinutes());
+    }
+
+    buildCompare();
+    applyTheme(1);
+    openPopover("home");
+    updateClock();
+    setInterval(updateClock, 15000);
+    requestAnimationFrame(tick);
+  </script>
+</body>
+</html>

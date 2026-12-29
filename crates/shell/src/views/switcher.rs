@@ -56,20 +56,24 @@ pub fn draw(ui: &mut Ui) {
             ui.out.ring = Some((r, 16.0));
         }
         let s = ui.spot(r, &win.title, 16.0, Act::Window(*hwnd));
+        s.alt = Act::Open(What::Menu(Menu::Window(*hwnd, win.pid)));
         s.role = Role::Radio(on);
         s.glow = None;
         let mut t = rect(r.x + 10.0, r.y + 5.0, r.w - 14.0, 22.0);
         ui.picture(&IconRef::App(id.clone()), t.cut_left(18.0).center(17.0, 17.0));
         t.cut_left(7.0);
+        let close = t.cut_right(22.0).center(20.0, 20.0);
         if i < 9 {
-            ui.center(&(i + 1).to_string(), t.cut_right(18.0), 11.0, 600, c.faint);
+            ui.center(&(i + 1).to_string(), t.cut_right(16.0), 11.0, 600, c.faint);
         }
         ui.text(&win.title, t, 12.0, if on { 600 } else { 400 }, if on { c.text } else { c.dim });
+        ui.p.icon(g::CLOSE, close, 10.5, if on { c.dim } else { c.faint });
+        let close_spot = ui.spot(close, tr("Close"), if st.cfg.look.ascii { 6.0 } else { 10.0 }, Act::CloseWindow(*hwnd));
+        close_spot.alt = Act::Open(What::Menu(Menu::Window(*hwnd, win.pid)));
         let shot = rect(r.x + 7.0, r.y + 30.0, r.w - 14.0, r.h - 37.0);
         ui.p.fill(shot, 11.0, c.card);
-        if win.minimized {
-            ui.picture(&IconRef::App(id), shot.center(48.0, 48.0));
-        } else {
+        ui.picture(&IconRef::App(id), shot.center(48.0, 48.0));
+        if !win.minimized {
             ui.out.thumbs.push((*hwnd, shot));
         }
     }

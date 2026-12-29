@@ -41,6 +41,14 @@ impl App {
             }
             // It must not take the keyboard from whatever the screenshot is for.
             Act::Open(What::Shot) => self.open_soft(What::Shot, at.monitor, at.from),
+            Act::Open(What::Switcher) => {
+                self.windows();
+                self.switch_all = self.st.wins.iter().map(|w| w.hwnd).collect();
+                self.st.switch = self.switch_all.clone();
+                self.st.selected = 0;
+                self.st.drafts.remove(&Field::Filter);
+                self.open(What::Switcher, Some(at.monitor), None);
+            }
             Act::Open(w) => {
                 let from = matches!(w, What::Windows(_)).then_some(at.from);
                 self.open(w, Some(at.monitor), from)
@@ -113,16 +121,31 @@ impl App {
                 }
             }
             Act::EndProcess(pid) => {
-                if !wins::end_task(pid) {
+                if wins::end_task(pid) {
+                    let drop_win = |h: &isize| self.st.wins.iter().any(|w| w.hwnd == *h && w.pid == pid);
+                    self.st.switch.retain(|h| !drop_win(h));
+                    self.switch_all.retain(|h| !drop_win(h));
+                    self.st.selected = self.st.selected.min(self.st.switch.len().saturating_sub(1));
+                    self.dirty |= topic::VIEW | topic::APPS;
+                    self.after(Tick::Windows, 200);
+                } else {
                     self.say(tr("Windows did not allow it"), "");
                 }
             }
             Act::Window(h) => {
-                self.close(false);
+                if self.panel() == Some(&What::Switcher) {
+                    self.end_switch();
+                } else {
+                    self.close(false);
+                }
                 wins::activate(h);
             }
             Act::CloseWindow(h) => {
                 wins::close(h);
+                self.st.switch.retain(|x| *x != h);
+                self.switch_all.retain(|x| *x != h);
+                self.st.selected = self.st.selected.min(self.st.switch.len().saturating_sub(1));
+                self.dirty |= topic::VIEW;
                 self.after(Tick::Windows, 200);
             }
 

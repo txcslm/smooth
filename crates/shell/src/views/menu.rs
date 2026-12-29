@@ -116,6 +116,13 @@ fn items(st: &State, monitor: isize, m: &Menu) -> Vec<Option<Item>> {
             }
             rows
         }
+        Menu::Window(hwnd, pid) => {
+            let mut rows = vec![i(g::CLOSE, tr("Close"), Act::CloseWindow(*hwnd))];
+            if !smooth_platform::wins::is_shell(*pid) {
+                rows.push(bad(g::STOP, tr("End task"), Act::EndProcess(*pid)));
+            }
+            rows
+        }
         Menu::Stash(id) => {
             let Some(x) = st.stash.items.iter().find(|i| i.id == *id) else { return vec![] };
             let mut v = vec![

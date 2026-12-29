@@ -29,6 +29,12 @@ pub enum Key {
     VolumeUp,
     VolumeDown,
     Mute,
+    /// Win+Shift+M: toggle global microphone mute.
+    MicMute,
+    /// Caps Lock was pressed; shell queries its new state.
+    CapsLock,
+    /// A layout-switch chord (Alt+Shift, Ctrl+Shift, Win+Space) was pressed or released.
+    Layout,
 }
 
 pub static WIN: AtomicBool = AtomicBool::new(false);
@@ -196,6 +202,8 @@ impl Machine {
                     0x31..=0x39 => Some(Key::App(vk as usize - 0x31, self.shift)),
                     0x41 if !self.shift => Some(Key::Quick),
                     0x42 if !self.shift => Some(Key::Tray),
+                    // Win+Shift+M: global microphone mute.
+                    0x4D if self.shift => Some(Key::MicMute),
                     // Win+Shift+S is a screenshot and stays with Windows.
                     0x53 | 0x51 if !self.shift => Some(Key::Search),
                     _ => None,
@@ -249,9 +257,22 @@ unsafe extern "system" fn hook(code: i32, w: WPARAM, l: LPARAM) -> LRESULT {
                 let on = On { win: WIN.load(Relaxed), alt_tab: ALT_TAB.load(Relaxed), volume: VOLUME.load(Relaxed), clips: CLIPS.load(Relaxed), switching: SWITCHING.load(Relaxed) };
                 let v = STATE.with_borrow_mut(|(m, post)| {
                     let held = |v: VIRTUAL_KEY| GetAsyncKeyState(v.0 as i32) < 0;
-                    let v = VIRTUAL_KEY(k.vkCode as u16);
-                    if v == VK_SNAPSHOT || down && v == VK_S && held(VK_SHIFT) && (held(VK_LWIN) || held(VK_RWIN)) {
+                    let v_key = VIRTUAL_KEY(k.vkCode as u16);
+                    if v_key == VK_SNAPSHOT || down && v_key == VK_S && held(VK_SHIFT) && (held(VK_LWIN) || held(VK_RWIN)) {
                         SNIP.store(GetTickCount64(), Relaxed);
+                    }
+                    if v_key == VK_CAPITAL && down && !m.down[VK_CAPITAL.0 as usize] {
+                        if let Some(p) = post.as_ref() {
+                            p(Key::CapsLock);
+                        }
+                    }
+                    let layout_combo = (matches!(v_key, VK_LSHIFT | VK_RSHIFT | VK_SHIFT) && (held(VK_MENU) || held(VK_CONTROL)))
+                        || (matches!(v_key, VK_LMENU | VK_RMENU | VK_MENU | VK_LCONTROL | VK_RCONTROL | VK_CONTROL) && held(VK_SHIFT))
+                        || (v_key == VK_SPACE && (held(VK_LWIN) || held(VK_RWIN)));
+                    if layout_combo {
+                        if let Some(p) = post.as_ref() {
+                            p(Key::Layout);
+                        }
                     }
                     m.agree(k.vkCode as u16, Held { win: held(VK_LWIN) || held(VK_RWIN), alt: held(VK_MENU), shift: held(VK_SHIFT), ctrl: held(VK_CONTROL) });
                     if on.switching && !m.alt && !held(VK_MENU) {

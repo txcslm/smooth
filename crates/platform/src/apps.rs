@@ -224,17 +224,27 @@ pub fn icon(id: &str, px: i32) -> Option<Pixels> {
     if let Some(app) = id.strip_prefix(STEAM) {
         return steam_icon(app, px);
     }
-    unsafe {
-        let it = item(id).ok()?;
-        if let Some(p) = drawn(&it, px) {
-            return Some(image::trim(p));
+    let from_item = |target: &str| -> Option<Pixels> {
+        unsafe {
+            let it = item(target).ok()?;
+            if let Some(p) = drawn(&it, px) {
+                return Some(image::trim(p));
+            }
+            let f: IShellItemImageFactory = it.cast().ok()?;
+            let b = f.GetImage(SIZE { cx: px, cy: px }, SIIGBF_ICONONLY).ok()?;
+            let p = image::from_hbitmap(b);
+            let _ = DeleteObject(b.into());
+            p.map(image::trim)
         }
-        let f: IShellItemImageFactory = it.cast().ok()?;
-        let b = f.GetImage(SIZE { cx: px, cy: px }, SIIGBF_ICONONLY).ok()?;
-        let p = image::from_hbitmap(b);
-        let _ = DeleteObject(b.into());
-        p.map(image::trim)
-    }
+    };
+    from_item(id).or_else(|| {
+        if id.eq_ignore_ascii_case(smooth_core::tasks::EXPLORER) {
+            let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+            from_item(&format!(r"{root}\explorer.exe"))
+        } else {
+            None
+        }
+    })
 }
 /// The icon straight from the file it is in. The usual way leaves every icon it has touched in a
 /// list of the shell's, at 256×256 and for as long as the process lives: 48 MB for all apps here.
@@ -350,8 +360,12 @@ fn pin(list: &[u8]) -> Option<Shortcut> {
     }
     unsafe {
         let i: IShellItem2 = SHCreateItemFromIDList(list.as_ptr() as *const ITEMIDLIST).ok()?;
-        let target = prop(&i, &PKEY_Link_TargetParsingPath);
+        let mut target = prop(&i, &PKEY_Link_TargetParsingPath);
         let mut id = prop(&i, &PKEY_AppUserModel_ID);
+        if id.eq_ignore_ascii_case(smooth_core::tasks::EXPLORER) && !target.contains(":\\") {
+            let root = std::env::var("SystemRoot").unwrap_or_else(|_| r"C:\Windows".into());
+            target = format!(r"{root}\explorer.exe");
+        }
         if id.is_empty() {
             id = target.clone();
         }

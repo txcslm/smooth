@@ -15,7 +15,12 @@ macro_rules! choice {
     };
 }
 
-choice!(Edge { Bottom, Top });
+choice!(Edge { Bottom, Top, Left });
+impl Edge {
+    pub fn vertical(self) -> bool {
+        matches!(self, Edge::Left)
+    }
+}
 choice!(
     /// Which open apps the bar of a screen shows, when there is one on every screen. `MainAndOwn`: all of them on the
     /// main one, elsewhere those with a window there. `Own`: on each those with a window there; pins stay on the main one.
@@ -164,6 +169,7 @@ pub struct Look {
     pub speed: MotionSpeed,
     pub marquee: bool,
     pub album_colour: bool,
+    pub ascii: bool,
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
@@ -184,6 +190,10 @@ pub struct Bar {
     pub magnify: bool,
     pub middle_click_closes: bool,
     pub labels: bool,
+    /// Quiet always-visible Braille CPU/RAM monitor in the bottom-right corner.
+    pub corner_stats: bool,
+    /// Right-edge live window strip (hover right edge to switch or close windows).
+    pub right_stage: bool,
     pub disk: DiskShows,
     /// App ids. `None` until the first change: then the taskbar's own pins are used.
     pub pins: Option<Vec<String>>,
@@ -316,6 +326,7 @@ impl Default for Look {
             speed: MotionSpeed::Normal,
             marquee: true,
             album_colour: true,
+            ascii: false,
         }
     }
 }
@@ -334,6 +345,8 @@ impl Default for Bar {
             magnify: true,
             middle_click_closes: false,
             labels: true,
+            corner_stats: false,
+            right_stage: false,
             disk: DiskShows::Free,
             pins: None,
             hidden_apps: vec![],
@@ -522,5 +535,16 @@ mod tests {
         let c = Config::parse("[look]\ntint = 9.0\naccent = \"red\"\n[alerts]\nseconds = 0\n");
         assert_eq!((c.look.tint, c.look.accent.as_str(), c.alerts.seconds), (0.95, "", 2));
         assert_eq!(Config::parse("[look]\naccent = \"windows\"\n").look.accent, "windows");
+    }
+    #[test]
+    fn left_edge_round_trips_and_is_vertical() {
+        let c = Config::parse("[bar]\nedge = \"left\"\n");
+        assert_eq!(c.bar.edge, Edge::Left);
+        assert!(c.bar.edge.vertical());
+        assert!(!Edge::Bottom.vertical());
+        assert!(!Edge::Top.vertical());
+        let saved = toml::to_string_pretty(&c).unwrap();
+        assert!(saved.contains("edge = \"left\""), "{saved}");
+        assert_eq!(Config::parse(&saved), c);
     }
 }

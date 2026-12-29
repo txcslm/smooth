@@ -223,6 +223,53 @@ pub fn monitor_at(x: i32, y: i32) -> isize {
     unsafe { MonitorFromPoint(POINT { x, y }, MONITOR_DEFAULTTONEAREST).0 as isize }
 }
 
+/// Active keyboard layout of the foreground window: `(ISO_CODE, NativeName)`, e.g. `("RU", "Русский")`.
+pub fn keyboard_layout() -> (String, String) {
+    use windows::Win32::Globalization::{GetLocaleInfoW, LOCALE_SISO639LANGNAME, LOCALE_SNATIVELANGNAME};
+    use windows::Win32::UI::Input::KeyboardAndMouse::GetKeyboardLayout;
+    unsafe {
+        let mut target = GetForegroundWindow();
+        if !target.is_invalid() {
+            let mut info = GUITHREADINFO { cbSize: size_of::<GUITHREADINFO>() as u32, ..Default::default() };
+            let fg_tid = GetWindowThreadProcessId(target, None);
+            if GetGUIThreadInfo(fg_tid, &mut info).is_ok() && !info.hwndFocus.is_invalid() {
+                target = info.hwndFocus;
+            } else {
+                let mut cls = [0u16; 64];
+                let n = GetClassNameW(target, &mut cls) as usize;
+                if String::from_utf16_lossy(&cls[..n]) == "ApplicationFrameWindow" {
+                    if let Ok(core) = FindWindowExW(Some(target), None, w!("Windows.UI.Core.CoreWindow"), None) {
+                        if !core.is_invalid() {
+                            target = core;
+                        }
+                    }
+                }
+            }
+        }
+        let tid = if target.is_invalid() { 0 } else { GetWindowThreadProcessId(target, None) };
+        let hkl = GetKeyboardLayout(tid);
+        let lang_id = (hkl.0 as usize & 0xFFFF) as u32;
+        let locale = |kind| {
+            let mut buf = [0u16; 64];
+            let n = GetLocaleInfoW(lang_id, kind, Some(&mut buf));
+            if n > 0 { text(&buf) } else { String::new() }
+        };
+        let code = locale(LOCALE_SISO639LANGNAME).to_uppercase();
+        let native = locale(LOCALE_SNATIVELANGNAME);
+        let mut chars = native.chars();
+        let name = match chars.next() {
+            Some(c) => c.to_uppercase().collect::<String>() + chars.as_str(),
+            None => code.clone(),
+        };
+        (code, name)
+    }
+}
+
+/// Whether Caps Lock is currently toggled on.
+pub fn caps_lock() -> bool {
+    unsafe { windows::Win32::UI::Input::KeyboardAndMouse::GetKeyState(windows::Win32::UI::Input::KeyboardAndMouse::VK_CAPITAL.0 as i32) & 1 != 0 }
+}
+
 /// Open anything the shell can open: a path, a link, `ms-settings:` pages.
 pub fn open(target: &str) -> bool {
     run(target, "", false)
