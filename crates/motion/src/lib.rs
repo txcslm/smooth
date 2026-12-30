@@ -129,6 +129,8 @@ impl Animated {
 pub enum Style {
     #[default]
     Springy,
+    /// Soft, velvety macOS-like liquid inertia with gentle organic settle.
+    Fluid,
     Calm,
 }
 
@@ -173,82 +175,132 @@ impl Motion {
     }
     /// The pill growing into a panel, an island opening.
     pub fn panel(&self) -> Option<Spring> {
-        self.spring(15.0, 0.78)
+        match self.style {
+            Style::Fluid => self.spring(12.5, 0.74),
+            _ => self.spring(15.0, 0.78),
+        }
     }
     /// Shrinking back never overshoots: a bounce on the way out reads as a glitch.
     pub fn retreat(&self) -> Option<Spring> {
-        self.spring(19.0, 1.0)
+        match self.style {
+            Style::Fluid => self.spring(14.5, 0.94),
+            _ => self.spring(19.0, 1.0),
+        }
     }
     /// Selection rings, dragged things finding their place, icon magnification.
     pub fn follow(&self) -> Option<Spring> {
-        self.spring(22.0, 0.82)
+        match self.style {
+            Style::Fluid => self.spring(16.5, 0.78),
+            _ => self.spring(22.0, 0.82),
+        }
     }
     /// One line of a song giving way to the next: slow enough to be seen, done long before the one after it.
     pub fn verse(&self) -> (Option<Spring>, Duration) {
         (self.spring(11.0, 0.85), self.time(240.0))
     }
     pub fn content_in(&self) -> Duration {
-        self.time(150.0)
+        match self.style {
+            Style::Fluid => self.time(190.0),
+            _ => self.time(150.0),
+        }
     }
     pub fn content_out(&self) -> Duration {
-        self.time(80.0)
+        match self.style {
+            Style::Fluid => self.time(110.0),
+            _ => self.time(80.0),
+        }
     }
     pub fn popover(&self) -> Duration {
-        self.time(140.0)
+        match self.style {
+            Style::Fluid => self.time(220.0),
+            _ => self.time(140.0),
+        }
+    }
+    /// Spring curve for floating surfaces (Start, Home, Stage Manager, menus, notifications) blooming in.
+    pub fn pop_spring(&self) -> Option<Spring> {
+        match self.style {
+            Style::Fluid => self.spring(15.5, 0.76),
+            Style::Springy => self.spring(20.0, 0.80),
+            Style::Calm => None,
+        }
     }
     /// Coming over the edge of the screen. `near` is 1 at the pointer and falls to 0 far from it:
     /// what is close swings the most, so the bar looks fullest where the pointer is.
     pub fn emerge(&self, near: f32) -> Option<Spring> {
-        self.spring(23.0 + 4.0 * near, 0.78 - 0.24 * near)
+        match self.style {
+            Style::Fluid => self.spring(16.5 + 3.2 * near, 0.76 - 0.16 * near),
+            _ => self.spring(23.0 + 4.0 * near, 0.78 - 0.24 * near),
+        }
     }
     /// Going back over it.
     pub fn sink(&self) -> Option<Spring> {
-        self.spring(18.0, 1.0)
+        match self.style {
+            Style::Fluid => self.spring(13.5, 0.96),
+            _ => self.spring(18.0, 1.0),
+        }
     }
     /// How long that can be seen.
     pub fn sinking(&self) -> Duration {
-        self.time(260.0)
+        match self.style {
+            Style::Fluid => self.time(320.0),
+            _ => self.time(260.0),
+        }
     }
     /// When the wave that starts at the pointer gets `far` away from it.
     pub fn wave(&self, far: f32) -> Duration {
-        self.time((far / 8.0).clamp(0.0, 120.0))
+        match self.style {
+            Style::Fluid => self.time((far / 6.5).clamp(0.0, 150.0)),
+            _ => self.time((far / 8.0).clamp(0.0, 120.0)),
+        }
     }
     /// Something small that was let go, or has just appeared.
     pub fn bounce(&self) -> Option<Spring> {
-        self.spring(25.0, 0.42)
+        match self.style {
+            Style::Fluid => self.spring(18.0, 0.56),
+            _ => self.spring(25.0, 0.42),
+        }
     }
     /// What hangs on the pointer swings back.
     pub fn swing(&self) -> Option<Spring> {
-        self.spring(13.0, 0.5)
+        match self.style {
+            Style::Fluid => self.spring(10.5, 0.58),
+            _ => self.spring(13.0, 0.5),
+        }
     }
     /// One hop of an icon, from the ground to the ground.
     pub fn hop(&self) -> Duration {
-        if self.style == Style::Calm {
-            Duration::ZERO
-        } else {
-            self.time(520.0)
+        match self.style {
+            Style::Calm => Duration::ZERO,
+            Style::Fluid => self.time(580.0),
+            Style::Springy => self.time(520.0),
         }
     }
     /// Attention-grabbing macOS-style double-bounce for unread notifications and flashing alerts.
     /// Runs even in `Style::Calm` so alerts remain clearly visible; still respects `reduced`.
     pub fn alert_hop(&self) -> Duration {
-        self.time(720.0)
+        self.time(740.0)
     }
     /// Light spreading from a click.
     pub fn bloom(&self) -> Duration {
-        self.time(420.0)
+        match self.style {
+            Style::Fluid => self.time(480.0),
+            _ => self.time(420.0),
+        }
     }
     /// A picture on its way across the screen; not at all for those who like it calm.
     pub fn flight(&self) -> Duration {
-        if self.style == Style::Calm {
-            Duration::ZERO
-        } else {
-            self.time(560.0)
+        match self.style {
+            Style::Calm => Duration::ZERO,
+            Style::Fluid => self.time(620.0),
+            Style::Springy => self.time(560.0),
         }
     }
     /// Hover and press feedback drawn by the app itself.
     pub fn feedback(&self) -> Option<Spring> {
-        self.spring(32.0, 1.0)
+        match self.style {
+            Style::Fluid => self.spring(24.0, 0.88),
+            _ => self.spring(32.0, 1.0),
+        }
     }
 }
 
@@ -344,5 +396,16 @@ mod tests {
         assert!(!calm.alert_hop().is_zero());
         let reduced = Motion { reduced: true, ..Default::default() };
         assert!(reduced.alert_hop().is_zero());
+    }
+
+    #[test]
+    fn fluid_style_has_velvety_springs_and_pop_spring() {
+        let fluid = Motion { style: Style::Fluid, speed: Speed::Normal, reduced: false };
+        let springy = Motion { style: Style::Springy, speed: Speed::Normal, reduced: false };
+        assert!(fluid.pop_spring().is_some());
+        assert!(fluid.panel().unwrap().omega < springy.panel().unwrap().omega);
+        assert!(fluid.popover() > springy.popover());
+        assert!(!fluid.hop().is_zero());
+        assert!(Motion { style: Style::Calm, ..Default::default() }.pop_spring().is_none());
     }
 }

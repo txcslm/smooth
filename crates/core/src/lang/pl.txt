@@ -431,6 +431,7 @@ Motion = Ruch
 Animations = Animacje
 Character = Charakter
 Springy = Sprężysty
+Fluid = Płynny
 Calm = Spokojny
 Speed = Szybkość
 Relaxed = Wolny

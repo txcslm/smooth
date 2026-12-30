@@ -423,13 +423,21 @@ impl Glass {
     }
     /// Fade and scale in from the point nearest its owner.
     pub fn pop_in(&self, from: (f32, f32), time: Duration) -> Result<()> {
+        self.pop_in_spring(from, time, None)
+    }
+    /// Fade and spring-scale in from the point nearest its owner (silky macOS bloom when `spring` is `Some`).
+    pub fn pop_in_spring(&self, from: (f32, f32), time: Duration, spring: Option<Spring>) -> Result<()> {
         self.show()?;
         if time.is_zero() {
             return Ok(());
         }
         self.root.SetCenterPoint(Vector3 { X: from.0, Y: from.1, Z: 0.0 })?;
         fade(&self.root, Some(0.0), 1.0, time, Duration::ZERO)?;
-        zoom(&self.root, Some(0.93), 1.0, time)
+        if let Some(s) = spring {
+            scale(&self.root, Some(0.89), 1.0, Some(s), Duration::ZERO)
+        } else {
+            zoom(&self.root, Some(0.93), 1.0, time)
+        }
     }
     pub fn pop_out(&self, time: Duration) -> Result<()> {
         if time.is_zero() || !self.visible() {

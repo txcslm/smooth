@@ -434,6 +434,7 @@ Motion = Mozgás
 Animations = Animációk
 Character = Jelleg
 Springy = Ruganyos
+Fluid = Folyamatos
 Calm = Nyugodt
 Speed = Sebesség
 Relaxed = Laza

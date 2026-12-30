@@ -143,7 +143,7 @@ choice!(
     /// Whether things move: as Windows is told to, in any case, or not at all.
     Animations { Windows, On, Off }
 );
-choice!(MotionStyle { Springy, Calm });
+choice!(MotionStyle { Springy, Fluid, Calm });
 choice!(
     /// Whether to go easy on the battery: while Windows does, in any case, or never.
     Saving { Windows, Always, Never }

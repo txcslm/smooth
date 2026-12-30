@@ -439,6 +439,7 @@ Motion = Movimiento
 Animations = Animaciones
 Character = Carácter
 Springy = Elástico
+Fluid = Fluido
 Calm = Tranquilo
 Speed = Velocidad
 Relaxed = Lenta

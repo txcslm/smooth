@@ -433,6 +433,7 @@ Motion = Анимация
 Animations = Эффекты анимации
 Character = Характер
 Springy = Упругая
+Fluid = Тягучая (macOS)
 Calm = Спокойная
 Speed = Скорость
 Relaxed = Медленная

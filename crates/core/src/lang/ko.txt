@@ -434,6 +434,7 @@ Motion = 애니메이션
 Animations = 애니메이션
 Character = 스타일
 Springy = 통통 튀는 효과
+Fluid = 부드러운 효과
 Calm = 차분한 효과
 Speed = 속도
 Relaxed = 느긋하게

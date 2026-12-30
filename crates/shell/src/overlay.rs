@@ -146,6 +146,7 @@ pub enum Slot {
     Menu,
     Note,
     Bounce,
+    CornerMusic,
     Sheet,
     Pop,
     Bar(Island),
@@ -209,6 +210,10 @@ pub struct Overlay {
     hud: Option<Surface>,
     /// Always-visible quiet Braille CPU/RAM corner badge.
     corner: Option<Surface>,
+    /// Whether the pointer is currently hovering the corner clock (faded to translucent ghost).
+    corner_ghost: bool,
+    /// Compact clickable mini music strip above the corner clock while music is active.
+    corner_music: Option<Surface>,
     /// Persistent macOS-style bouncing notification app icon at the screen edge while the bar is hidden.
     pub bounce: Option<Surface>,
     /// The picture under the pointer, and the outline and the shade of the place the window goes to.
@@ -306,6 +311,8 @@ impl Overlay {
             tip: None,
             hud: None,
             corner: None,
+            corner_ghost: false,
+            corner_music: None,
             bounce: None,
             cargo: None,
             target: None,
@@ -384,7 +391,7 @@ impl Overlay {
         self.feel(st)?;
         let mut done = Ok(());
         let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
-        for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.note, &mut self.tip, &mut self.hud, &mut self.corner, &mut self.bounce, &mut self.cargo].into_iter().flatten()) {
+        for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.note, &mut self.tip, &mut self.hud, &mut self.corner, &mut self.corner_music, &mut self.bounce, &mut self.cargo].into_iter().flatten()) {
             // As in `refresh`, one that fails does not keep the others from it.
             done = done.and(s.redo(&cx, &self.style));
         }
@@ -618,6 +625,8 @@ impl Overlay {
                 failed = r;
             }
         };
+        let quiet = st.cfg.alerts.do_not_disturb || st.timer.as_ref().is_some_and(|t| t.focus && t.paused.is_none());
+        let want_bounce = self.side != Side::Here && !self.kept_off && !quiet && !st.alerting_apps(self.m.id).is_empty();
         let mut shut = false;
         let mut old = std::mem::take(&mut self.bar);
         for (i, r) in &places {
@@ -628,6 +637,13 @@ impl Overlay {
                     let held = held.is_some_and(|h| h.0 == *i);
                     let opens = matches!(s.what, What::Island(_)) && !matches!(what, What::Island(_));
                     shut |= !matches!(s.what, What::Island(_)) && matches!(what, What::Island(_));
+                    // Defer D2D repaints for hidden bar islands until they actually come back on screen.
+                    if !self.side.shows(*i) && matches!(what, What::Island(_)) && !(*i == Island::Apps && want_bounce) {
+                        s.deferred_dirty |= dirty;
+                        self.bar.push((*i, s));
+                        continue;
+                    }
+                    let effective_dirty = dirty | std::mem::take(&mut s.deferred_dirty);
                     // Growing swings a little, going back does not.
                     let spring = match panel {
                         _ if held || unseen => None,
@@ -636,7 +652,7 @@ impl Overlay {
                     };
                     let mut update = || -> Result<()> {
                         // It is raised in any case: when painting is tried again, it counts as open already.
-                        let painted = s.update(&cx, &what, *r, dirty, spring);
+                        let painted = s.update(&cx, &what, *r, effective_dirty, spring);
                         if opens || held {
                             s.glass.lift(0.0, 0.0, motion.feedback())?;
                             // Panels lie above the other islands.
@@ -821,7 +837,13 @@ impl Overlay {
                     };
                     // Alt+Tab has waited already, and somebody is waiting for it.
                     let time = if p.what == What::Switcher { motion.popover().mul_f32(0.4) } else { motion.popover() };
-                    note(s.glass.pop_in((at.0 * self.scale, at.1 * self.scale), time));
+                    let pop_spring = if p.what == What::Switcher { None } else { motion.pop_spring() };
+                    note(s.glass.pop_in_spring((at.0 * self.scale, at.1 * self.scale), time, pop_spring));
+                    if p.what == What::Stage {
+                        if let Some(sp) = motion.pop_spring() {
+                            note(smooth_compose::glass::go(&s.glass.root, h!("Offset.X"), Some(22.0 * self.scale), 0.0, Some(sp), Duration::ZERO));
+                        }
+                    }
                     *slot = Some(s);
                 }
                 (Some(_), None) => {
@@ -846,7 +868,7 @@ impl Overlay {
                 let make = || -> Result<Surface> {
                     let s = Surface::new(&cx, &self.style, size, &What::Hud, r, (0.5, 0.5))?;
                     self.panels.Children()?.InsertAtTop(&s.glass.root)?;
-                    s.glass.pop_in((r.cx() * self.scale, r.cy() * self.scale), motion.popover())?;
+                    s.glass.pop_in_spring((r.cx() * self.scale, r.cy() * self.scale), motion.popover(), motion.pop_spring())?;
                     Ok(s)
                 };
                 match make() {
@@ -862,17 +884,17 @@ impl Overlay {
             (None, false) => {}
         }
         let want_corner = st.cfg.bar.corner_stats && !self.kept_off && self.m.id == st.main;
+        let corner_rect = layout::corner_stats(cx.ctx, views::size(st, &sh, cx.ctx, &What::CornerStats));
         match (self.corner.as_mut(), want_corner) {
             (Some(s), true) => {
-                let r = layout::corner_stats(cx.ctx, views::size(st, &sh, cx.ctx, &What::CornerStats));
-                note(s.update(&cx, &What::CornerStats, r, dirty, None));
+                note(s.update(&cx, &What::CornerStats, corner_rect, dirty, None));
             }
             (None, true) => {
-                let r = layout::corner_stats(cx.ctx, views::size(st, &sh, cx.ctx, &What::CornerStats));
+                self.corner_ghost = false;
                 let make = || -> Result<Surface> {
-                    let s = Surface::new(&cx, &self.style, size, &What::CornerStats, r, (1.0, 1.0))?;
+                    let s = Surface::new(&cx, &self.style, size, &What::CornerStats, corner_rect, (1.0, 1.0))?;
                     self.panels.Children()?.InsertAtBottom(&s.glass.root)?;
-                    s.glass.pop_in((r.right() * self.scale, r.bottom() * self.scale), motion.popover())?;
+                    s.glass.pop_in_spring((corner_rect.right() * self.scale, corner_rect.bottom() * self.scale), motion.popover(), motion.pop_spring())?;
                     Ok(s)
                 };
                 match make() {
@@ -881,14 +903,39 @@ impl Overlay {
                 }
             }
             (Some(_), false) => {
+                self.corner_ghost = false;
                 let s = self.corner.take().unwrap();
                 note(s.glass.pop_out(motion.popover().mul_f32(0.8)));
                 self.leaving.push((s, None));
             }
             (None, false) => {}
         }
-        let quiet = st.cfg.alerts.do_not_disturb || st.timer.as_ref().is_some_and(|t| t.focus && t.paused.is_none());
-        let want_bounce = self.side != Side::Here && !self.kept_off && !quiet && !st.alerting_apps(self.m.id).is_empty();
+        let want_corner_music = want_corner && st.music().is_some();
+        match (self.corner_music.as_mut(), want_corner_music) {
+            (Some(s), true) => {
+                let r = layout::corner_music(cx.ctx, views::size(st, &sh, cx.ctx, &What::CornerMusic), corner_rect);
+                note(s.update(&cx, &What::CornerMusic, r, dirty, motion.follow()));
+            }
+            (None, true) => {
+                let r = layout::corner_music(cx.ctx, views::size(st, &sh, cx.ctx, &What::CornerMusic), corner_rect);
+                let make = || -> Result<Surface> {
+                    let s = Surface::new(&cx, &self.style, size, &What::CornerMusic, r, (1.0, 1.0))?;
+                    self.panels.Children()?.InsertAtBottom(&s.glass.root)?;
+                    s.glass.pop_in_spring((r.cx() * self.scale, r.bottom() * self.scale), motion.popover(), motion.pop_spring())?;
+                    Ok(s)
+                };
+                match make() {
+                    Ok(s) => self.corner_music = Some(s),
+                    Err(e) => note(Err(e)),
+                }
+            }
+            (Some(_), false) => {
+                let s = self.corner_music.take().unwrap();
+                note(s.glass.pop_out(motion.popover().mul_f32(0.8)));
+                self.leaving.push((s, None));
+            }
+            (None, false) => {}
+        }
         let bounce_at = want_bounce.then(|| self.bounce_anchor(st)).flatten();
         match (self.bounce.as_mut(), want_bounce) {
             (Some(s), true) => {
@@ -905,7 +952,7 @@ impl Overlay {
                         Edge::Bottom => (r.cx(), cx.ctx.h),
                         Edge::Top => (r.cx(), 0.0),
                     };
-                    s.glass.pop_in((from.0 * self.scale, from.1 * self.scale), motion.popover())?;
+                    s.glass.pop_in_spring((from.0 * self.scale, from.1 * self.scale), motion.popover(), motion.pop_spring())?;
                     Ok(s)
                 };
                 match make() {
@@ -1053,9 +1100,42 @@ impl Overlay {
             self.thumbs_at = Some(Instant::now());
         }
     }
+    /// Ultra-light fast-path repaint strictly for the 60 FPS corner ASCII clock (skips layout, bar, mask, and UIA).
+    pub fn refresh_corner(&mut self, st: &State, motion: Motion, dirty: u32) -> Result<()> {
+        let Some(s) = self.corner.as_mut() else { return Ok(()) };
+        let cx = Cx { gfx: &self.gfx, st, motion, ctx: self.ctx, scale: self.scale, lens: &self.lens };
+        let r = s.rect;
+        s.update(&cx, &What::CornerStats, r, dirty, None)
+    }
+    /// Smoothly fade the click-through corner clock to translucent ghost opacity when the cursor approaches it,
+    /// so windows and buttons underneath in the bottom-right corner stay completely legible and clickable.
+    pub fn update_corner_ghost(&mut self, cursor: (i32, i32), motion: Motion) {
+        let Some(s) = &self.corner else {
+            self.corner_ghost = false;
+            return;
+        };
+        let (x, y) = self.desktop_point(cursor.0, cursor.1);
+        let ghost = s.rect.inset(-10.0, -10.0).contains(x, y);
+        if ghost != self.corner_ghost {
+            self.corner_ghost = ghost;
+            let target = if ghost { 0.12 } else { 1.0 };
+            let time = if motion.reduced {
+                Duration::ZERO
+            } else if ghost {
+                Duration::from_millis(160)
+            } else {
+                Duration::from_millis(260)
+            };
+            let _ = smooth_compose::glass::fade(&s.glass.root, None, target, time, Duration::ZERO);
+        }
+    }
+    /// Update the edge-touch glow brush to track the current (morphed) accent color.
+    pub fn tint_touch(&self, st: &State) {
+        let _ = self.touch.tint(Self::glow(st));
+    }
     /// After the screen was off: nothing may be left halfway.
     pub fn settle(&self) {
-        for s in self.bar.iter().map(|b| &b.1).chain([&self.pop, &self.sheet, &self.menu, &self.note, &self.tip, &self.hud, &self.corner, &self.bounce, &self.cargo].into_iter().flatten()) {
+        for s in self.bar.iter().map(|b| &b.1).chain([&self.pop, &self.sheet, &self.menu, &self.note, &self.tip, &self.hud, &self.corner, &self.corner_music, &self.bounce, &self.cargo].into_iter().flatten()) {
             let _ = s.glass.settle();
         }
     }
@@ -1204,7 +1284,7 @@ impl Overlay {
             let r = px(r, k);
             v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, 0));
         }
-        for s in self.bar.iter().filter(|b| self.side.shows(b.0)).map(|b| &b.1).chain([&self.pop, &self.sheet, &self.note, &self.bounce, &self.menu].into_iter().flatten()) {
+        for s in self.bar.iter().filter(|b| self.side.shows(b.0)).map(|b| &b.1).chain([&self.pop, &self.sheet, &self.note, &self.bounce, &self.corner_music, &self.menu].into_iter().flatten()) {
             let r = px(s.rect, k);
             v.push((r.x as i32, r.y as i32, r.right() as i32, r.bottom() as i32, (views::radius(st, &s.what, s.rect.h) * k) as i32));
         }
@@ -1242,7 +1322,7 @@ impl Overlay {
                 out.push(Slot::Bar(*i));
             }
         }
-        for (slot, s) in [(Slot::Pop, &mut self.pop), (Slot::Sheet, &mut self.sheet), (Slot::Menu, &mut self.menu), (Slot::Note, &mut self.note), (Slot::Bounce, &mut self.bounce)] {
+        for (slot, s) in [(Slot::Pop, &mut self.pop), (Slot::Sheet, &mut self.sheet), (Slot::Menu, &mut self.menu), (Slot::Note, &mut self.note), (Slot::Bounce, &mut self.bounce), (Slot::CornerMusic, &mut self.corner_music)] {
             if let Some(s) = s {
                 if std::mem::take(&mut s.swapped) {
                     out.push(slot);
@@ -1259,6 +1339,7 @@ impl Overlay {
             Slot::Menu => self.menu.as_ref(),
             Slot::Note => self.note.as_ref(),
             Slot::Bounce => self.bounce.as_ref(),
+            Slot::CornerMusic => self.corner_music.as_ref(),
             Slot::Sheet => self.sheet.as_ref(),
             Slot::Pop => self.pop.as_ref(),
             Slot::Bar(i) => self.bar.iter().find(|b| b.0 == i).map(|b| &b.1),
@@ -1271,6 +1352,7 @@ impl Overlay {
             Slot::Menu => self.menu.as_mut(),
             Slot::Note => self.note.as_mut(),
             Slot::Bounce => self.bounce.as_mut(),
+            Slot::CornerMusic => self.corner_music.as_mut(),
             Slot::Sheet => self.sheet.as_mut(),
             Slot::Pop => self.pop.as_mut(),
             Slot::Bar(i) => self.bar.iter_mut().find(|b| b.0 == i).map(|b| &mut b.1),
@@ -1302,7 +1384,7 @@ impl Overlay {
     }
     /// What is at a point, from the top layer down.
     pub fn hit(&self, st: &State, x: f32, y: f32) -> Option<(Slot, Option<Place>)> {
-        let mut slots = vec![Slot::Menu, Slot::Sheet, Slot::Pop, Slot::Note, Slot::Bounce];
+        let mut slots = vec![Slot::Menu, Slot::Sheet, Slot::Pop, Slot::Note, Slot::Bounce, Slot::CornerMusic];
         // An open panel covers its neighbours.
         let (open, rest): (Vec<_>, Vec<_>) = self.bar.iter().filter(|b| self.side.shows(b.0)).partition(|b| !matches!(b.1.what, What::Island(_)));
         slots.extend(open.into_iter().chain(rest).map(|b| Slot::Bar(b.0)));
@@ -1368,9 +1450,12 @@ impl Overlay {
         for (_, s) in &self.bar {
             s.page.levels(v, time);
         }
+        if let Some(s) = &self.corner_music {
+            s.page.levels(v, time);
+        }
     }
     pub fn has_wave(&self) -> bool {
-        self.bar.iter().any(|b| self.side.shows(b.0) && b.1.page.has_wave())
+        self.bar.iter().any(|b| self.side.shows(b.0) && b.1.page.has_wave()) || self.corner_music.as_ref().is_some_and(|s| s.page.has_wave())
     }
 
     /// How far an island goes to be over the edge of the screen.
@@ -1623,7 +1708,7 @@ impl Overlay {
     /// takes the topmost one under the pointer, and would find nothing but ours. Returns when to look again.
     fn fit(&mut self, now: Instant) -> Option<Instant> {
         let open = self.edge.vertical()
-            || [&self.pop, &self.sheet, &self.menu, &self.note, &self.tip, &self.hud, &self.corner, &self.bounce, &self.cargo].into_iter().any(|s| s.is_some())
+            || [&self.pop, &self.sheet, &self.menu, &self.note, &self.tip, &self.hud, &self.corner, &self.corner_music, &self.bounce, &self.cargo].into_iter().any(|s| s.is_some())
             || self.bar.iter().any(|b| !matches!(b.1.what, What::Island(_)))
             || !self.leaving.is_empty()
             || !self.fading_drags.is_empty()
@@ -1655,7 +1740,7 @@ impl Overlay {
                 next = Some(next.map_or(t, |n| n.min(t)));
             }
         };
-        for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.note, &mut self.tip, &mut self.hud, &mut self.corner, &mut self.bounce, &mut self.cargo].into_iter().flatten()) {
+        for s in self.bar.iter_mut().map(|b| &mut b.1).chain([&mut self.pop, &mut self.sheet, &mut self.menu, &mut self.note, &mut self.tip, &mut self.hud, &mut self.corner, &mut self.corner_music, &mut self.bounce, &mut self.cargo].into_iter().flatten()) {
             soon(s.tick(now));
         }
         soon(self.band.as_ref().and_then(|b| b.tick(now).ok().flatten()));

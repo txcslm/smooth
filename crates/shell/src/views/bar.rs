@@ -1993,6 +1993,71 @@ pub fn corner_stats(ui: &mut Ui) {
     ui.right(&format!("{} {}", smooth_core::i18n::weekday_short(day.weekday()), day.d), a, 10.5, 400, c.faint);
 }
 
+/// Compact clickable mini music strip sitting cleanly above the corner ASCII clock when media is active.
+pub fn corner_music_size(_st: &State, _sh: &Shared) -> (f32, f32) {
+    (204.0, 44.0)
+}
+pub fn corner_music(ui: &mut Ui) {
+    let (st, c) = (ui.st, ui.c);
+    let Some(t) = st.music() else { return };
+    let col = music_color(st);
+    let full = ui.p.area();
+    if st.cfg.pill.progress && t.duration > 0.0 {
+        let line = rect(full.x + 10.0, full.bottom() - 2.5, (full.w - 20.0).max(0.0), 1.5);
+        ui.p.fill(line, 0.75, c.track);
+        let pct = (t.now() / t.duration).clamp(0.0, 1.0) as f32;
+        ui.p.fill(rect(line.x, line.y, (line.w * pct).max(2.0), line.h), 0.75, col);
+    }
+    let mut a = full.inset(7.0, 6.0);
+    let cover_r = a.cut_left(28.0).center(28.0, 28.0);
+    match &st.cover {
+        Some(k) => ui.p.image(&k.1, cover_r, if st.cfg.look.ascii { 6.0 } else { 8.0 }, 1.0),
+        None => ui.picture(&IconRef::App(t.app.clone()), cover_r),
+    }
+    let tip = if t.artist.is_empty() { t.title.clone() } else { format!("{} – {}", t.title, t.artist) };
+    let open = ui.spot(cover_r, &tip, 6.0, Act::Toggle(What::Player));
+    open.alt = Act::Playing(t.app.clone());
+    open.tip = Some(tip.clone());
+
+    a.cut_left(6.0);
+    // Compact right-hand media transport buttons: Prev / Play-Pause / Next
+    let next_r = a.cut_right(20.0).center(20.0, 22.0);
+    let play_r = a.cut_right(22.0).center(22.0, 22.0);
+    let prev_r = a.cut_right(20.0).center(20.0, 22.0);
+    a.cut_right(4.0);
+
+    let btn = |ui: &mut Ui, r: Rect, glyph: char, label: &str, cmd: smooth_platform::media::Cmd, accent_btn: bool| {
+        if accent_btn {
+            ui.p.fill(r.center(20.0, 20.0), 6.0, col.alpha(0.20));
+        }
+        ui.p.icon(glyph, r, if accent_btn { 11.5 } else { 10.5 }, if accent_btn { col } else { c.dim });
+        ui.spot(r, label, 6.0, Act::Media(cmd));
+    };
+    btn(ui, prev_r, g::PREV, tr("Previous"), smooth_platform::media::Cmd::Prev, false);
+    btn(
+        ui,
+        play_r,
+        if t.playing { g::PAUSE } else { g::PLAY },
+        if t.playing { tr("Pause") } else { tr("Play") },
+        smooth_platform::media::Cmd::Toggle,
+        true,
+    );
+    btn(ui, next_r, g::NEXT, tr("Next"), smooth_platform::media::Cmd::Next, false);
+
+    // Track title + live GPU equalizer wave + artist
+    let title_r = a.cut_top(16.0);
+    ui.text(&t.title, title_r, 11.5, 600, c.text);
+    let mut sub = a;
+    if t.playing {
+        let wave_r = sub.cut_left(20.0).center(18.0, 12.0);
+        ui.out.wave = Some((wave_r, col));
+        sub.cut_left(4.0);
+    }
+    if !t.artist.is_empty() && sub.w > 12.0 {
+        ui.text(&t.artist, sub, 10.0, 400, c.dim);
+    }
+}
+
 /// Compact edge capsule showing apps with unread notifications / flashing windows while the bar is hidden.
 pub fn bounce_size(st: &State, ctx: Ctx) -> (f32, f32) {
     let n = st.alerting_apps(ctx.monitor).len().clamp(1, 3) as f32;

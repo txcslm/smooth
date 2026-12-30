@@ -433,6 +433,7 @@ Motion = Animations
 Animations = Effets d'animation
 Character = Style
 Springy = Dynamique
+Fluid = Fluide
 Calm = Calme
 Speed = Vitesse
 Relaxed = Lente

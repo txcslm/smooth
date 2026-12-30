@@ -432,6 +432,7 @@ Motion = Pohyb
 Animations = Animace
 Character = Styl
 Springy = Pružný
+Fluid = Plynulý
 Calm = Klidný
 Speed = Rychlost
 Relaxed = Volná

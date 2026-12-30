@@ -435,6 +435,7 @@ Motion = 動き
 Animations = アニメーション
 Character = 動き方
 Springy = 弾む
+Fluid = なめらか
 Calm = 穏やか
 Speed = 速さ
 Relaxed = ゆっくり

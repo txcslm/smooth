@@ -135,6 +135,10 @@ pub enum Tick {
     Stage,
     /// Drive the mechanical flip-matrix animation on the always-visible corner clock.
     ClockAnim,
+    /// Lightweight cursor check so the click-through corner clock fades translucent on hover.
+    CornerHover,
+    /// Smoothly morph accent color toward the playing track's album cover and back on pause.
+    AccentMorph,
     /// Periodically bounce icons of apps that have unread notifications or flashing windows.
     Bounce,
 }
@@ -386,6 +390,10 @@ pub struct App {
     numbers_seen: bool,
     /// App ids currently owning an available system-tray icon.
     tray_apps: HashSet<String>,
+    /// Configured base accent colour and live morph state toward playing album art.
+    base_accent: Color,
+    current_accent: Color,
+    accent_morph: Option<(Color, Color, Instant)>,
     quit: bool,
 }
 
@@ -544,6 +552,9 @@ impl App {
             badges_seen: false,
             numbers_seen: false,
             tray_apps: HashSet::new(),
+            base_accent: Color::WHITE,
+            current_accent: Color::WHITE,
+            accent_morph: None,
             quit: false,
         };
         a.tidy();
@@ -653,7 +664,14 @@ impl App {
 
     /// Repaint what changed and find out when something happens next.
     fn settle(&mut self) -> Option<Instant> {
-        if self.dirty != 0 {
+        if self.dirty == topic::CORNER {
+            // Fast path: 60 FPS corner ASCII clock frame — repaint only the corner widget on main screen.
+            self.dirty = 0;
+            let main = self.st.main;
+            if let Some(s) = self.screens.iter_mut().find(|s| s.m.id == main) {
+                let _ = s.refresh_corner(&self.st, self.motion, topic::CORNER);
+            }
+        } else if self.dirty != 0 {
             if self.dirty & topic::TRAY != 0 {
                 self.check_tray();
             }
@@ -759,10 +777,15 @@ impl App {
         let corner = self.st.cfg.bar.corner_stats && self.visible && !self.game;
         if corner && !self.waiting(Tick::ClockAnim) {
             let now = Instant::now();
-            let ms = if self.st.clock_anim.active(now) && !self.motion.reduced { 28 } else { 250 };
+            let ms = if self.st.clock_anim.active(now) && !self.motion.reduced { 16 } else { 250 };
             self.after(Tick::ClockAnim, ms);
         } else if !corner {
             self.cancel(Tick::ClockAnim);
+        }
+        if corner && !self.waiting(Tick::CornerHover) {
+            self.after(Tick::CornerHover, 70);
+        } else if !corner {
+            self.cancel(Tick::CornerHover);
         }
         let alerting = self.visible && !self.game && !self.quiet() && self.st.has_alerts() && self.st.cfg.bar.hop && !self.motion.reduced;
         if alerting && !self.waiting(Tick::Bounce) {
@@ -1028,19 +1051,49 @@ impl App {
                 if changed || active {
                     self.st.now = secs;
                     self.st.clock_frame = now;
-                    self.dirty |= topic::CLOCK;
+                    self.dirty |= topic::CORNER;
                 }
                 if self.st.cfg.bar.corner_stats && self.visible && !self.game {
                     let next_ms = if active {
-                        28
+                        16
                     } else {
                         // Sleep cleanly until the next second boundary.
                         let sub = std::time::SystemTime::now()
                             .duration_since(std::time::UNIX_EPOCH)
                             .map_or(0, |d| d.subsec_millis() as u64);
-                        (1000 - sub).clamp(30, 1005)
+                        (1000 - sub).clamp(16, 1005)
                     };
                     self.later(Tick::ClockAnim, next_ms);
+                }
+            }
+            Tick::CornerHover => {
+                if self.st.cfg.bar.corner_stats && self.visible && !self.game {
+                    let cursor = util::cursor();
+                    let main = self.st.main;
+                    if let Some(s) = self.screens.iter_mut().find(|s| s.m.id == main) {
+                        s.update_corner_ghost(cursor, self.motion);
+                    }
+                    self.later(Tick::CornerHover, 70);
+                }
+            }
+            Tick::AccentMorph => {
+                const MORPH_MS: f32 = 550.0;
+                if let Some((from, to, start)) = self.accent_morph {
+                    let t = (start.elapsed().as_secs_f32() * 1000.0 / MORPH_MS).clamp(0.0, 1.0);
+                    let ease = 1.0 - (1.0 - t).powi(3);
+                    let col = if t >= 1.0 || self.motion.reduced { to } else { from.mix(to, ease) };
+                    self.current_accent = col;
+                    self.st.colour(self.st.pal.dark, col);
+                    self.dirty |= topic::CORNER | topic::MEDIA | topic::APPS | topic::PILL;
+                    if t >= 1.0 || self.motion.reduced {
+                        self.accent_morph = None;
+                        self.dirty |= topic::VIEW;
+                        for s in &self.screens {
+                            s.tint_touch(&self.st);
+                        }
+                    } else {
+                        self.later(Tick::AccentMorph, 33);
+                    }
                 }
             }
             Tick::Bounce => self.bounce_alerts(),
@@ -1628,10 +1681,40 @@ impl App {
         }
         st.silent = t.as_ref().filter(|t| !t.playing).map(|_| st.silent.unwrap_or_else(Instant::now));
         st.track = t;
+        self.sync_accent_morph();
         self.dirty |= topic::MEDIA;
         self.lyrics();
         if self.st.track.is_none() && self.panel() == Some(&What::Player) {
             self.close(false);
+        }
+    }
+    /// Target accent colour: morphs toward the playing track's album art when `album_colour` is on,
+    /// and smoothly returns to the user's configured accent when paused or stopped.
+    fn desired_accent(&self) -> Color {
+        if self.st.cfg.look.album_colour && self.st.pal.edge.is_none() && self.st.track.as_ref().is_some_and(|t| t.playing) {
+            if let Some(col) = self.st.cover.as_ref().and_then(|c| c.2) {
+                return if self.st.pal.dark { smooth_core::color::readable(col) } else { col };
+            }
+        }
+        self.base_accent
+    }
+    fn sync_accent_morph(&mut self) {
+        let target = self.desired_accent();
+        let active_goal = self.accent_morph.map_or(self.current_accent, |(_, to, _)| to);
+        if target == active_goal {
+            return;
+        }
+        if self.motion.reduced {
+            self.accent_morph = None;
+            self.current_accent = target;
+            self.st.colour(self.st.pal.dark, target);
+            self.dirty |= topic::CORNER | topic::MEDIA | topic::APPS | topic::PILL | topic::VIEW;
+            for s in &self.screens {
+                s.tint_touch(&self.st);
+            }
+        } else {
+            self.accent_morph = Some((self.current_accent, target, Instant::now()));
+            self.after(Tick::AccentMorph, 16);
         }
     }
     /// Show the click-through macOS-style HUD on the active monitor.
@@ -2072,8 +2155,17 @@ impl App {
             c => Color::parse(c).map(|c| if dark { smooth_core::color::readable(c) } else { c }),
         };
         let accent = accent.unwrap_or(self.st.accent);
+        self.base_accent = accent;
         self.motion = Motion {
-            style: if cfg.look.style == MotionStyle::Calm || self.st.saving() { Style::Calm } else { Style::Springy },
+            style: if self.st.saving() {
+                Style::Calm
+            } else {
+                match cfg.look.style {
+                    MotionStyle::Springy => Style::Springy,
+                    MotionStyle::Fluid => Style::Fluid,
+                    MotionStyle::Calm => Style::Calm,
+                }
+            },
             speed: match cfg.look.speed {
                 MotionSpeed::Relaxed => Speed::Relaxed,
                 MotionSpeed::Normal => Speed::Normal,
@@ -2083,6 +2175,12 @@ impl App {
         };
         let round = cfg.bar.round_icons;
         self.st.colour(dark, accent);
+        let target = self.desired_accent();
+        self.current_accent = target;
+        self.accent_morph = None;
+        if target != accent {
+            self.st.colour(dark, target);
+        }
         let dark = self.st.pal.dark;
         if (crate::icons::LIGHT.swap(!dark, Relaxed) == dark) | (crate::icons::ROUND.swap(round, Relaxed) != round) {
             self.st.icons.borrow_mut().retain(|k, _| k.starts_with("tray:"));

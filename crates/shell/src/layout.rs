@@ -260,6 +260,12 @@ pub fn hud(ctx: Ctx, s: (f32, f32)) -> Rect {
 pub fn corner_stats(ctx: Ctx, s: (f32, f32)) -> Rect {
     rect((ctx.w - s.0 - MARGIN).max(MARGIN).round(), (ctx.h - s.1 - MARGIN).max(MARGIN).round(), s.0, s.1)
 }
+/// Compact mini music bar stacked cleanly directly above the corner clock.
+pub fn corner_music(ctx: Ctx, s: (f32, f32), clock: Rect) -> Rect {
+    let x = (clock.right() - s.0).clamp(MARGIN, (ctx.w - s.0 - MARGIN).max(MARGIN)).round();
+    let y = (clock.y - 6.0 - s.1).max(MARGIN).round();
+    rect(x, y, s.0, s.1)
+}
 /// Right-edge vertically centred Stage Manager window strip.
 pub fn stage(ctx: Ctx, s: (f32, f32)) -> Rect {
     let x = (ctx.w - s.0 - MARGIN).max(MARGIN).round();
@@ -733,5 +739,9 @@ mod tests {
                 }
             }
         }
+        let clock = corner_stats(ctx, (204.0, 72.0));
+        let music = corner_music(ctx, (204.0, 44.0), clock);
+        assert_eq!(music.x, clock.x);
+        assert_eq!(music.bottom() + 6.0, clock.y);
     }
 }

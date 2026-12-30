@@ -435,6 +435,7 @@ Motion = 动画
 Animations = 动画效果
 Character = 风格
 Springy = 弹性
+Fluid = 丝滑
 Calm = 平稳
 Speed = 速度
 Relaxed = 舒缓

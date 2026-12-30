@@ -437,6 +437,7 @@ Motion = Hareket
 Animations = Animasyonlar
 Character = Tarz
 Springy = Esnek
+Fluid = Akıcı
 Calm = Sakin
 Speed = Hız
 Relaxed = Yavaş

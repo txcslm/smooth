@@ -53,6 +53,8 @@ pub mod topic {
     pub const LANG: u32 = KEYBOARD;
     /// Another second on the clock of the bar.
     pub const SECOND: u32 = 1 << 29;
+    /// Dedicated fast-path frame tick for the corner ASCII clock (never repaints bar islands).
+    pub const CORNER: u32 = 1 << 31;
     pub const ALL: u32 = u32::MAX;
 }
 
@@ -88,6 +90,7 @@ pub fn title(st: &State, w: &What) -> String {
         What::Bounce => tr("Notifications").into(),
         What::Hud => tr("Status indicator").into(),
         What::CornerStats => tr("System monitor").into(),
+        What::CornerMusic => tr("Music").into(),
         What::Island(i) | What::Widget(i) => settings::island_name(*i).into(),
     }
 }
@@ -134,7 +137,8 @@ pub fn topics(w: &What) -> u32 {
         What::Note => NOTES | ICONS,
         What::Bounce => APPS | ICONS | NOTES,
         What::Hud => KEYBOARD | SOUND | VIEW,
-        What::CornerStats => STATS | CLOCK | SECOND,
+        What::CornerStats => STATS | CLOCK | SECOND | CORNER,
+        What::CornerMusic => MEDIA | ICONS | VIEW | CORNER,
         What::Settings(_) | What::Welcome(_) => VIEW | EDIT | ICONS | UPDATE | PLAYERS,
     }
 }
@@ -231,6 +235,7 @@ pub fn size(st: &State, sh: &Shared, ctx: Ctx, w: &What) -> (f32, f32) {
         What::Tip(t) => (sh.measure(t, 12.5, 400, None).0.min(640.0).ceil() + 22.0 + if swatch(t).is_some() { 22.0 } else { 0.0 }, 30.0),
         What::Hud => bar::hud_size(st, sh),
         What::CornerStats => bar::corner_stats_size(st, sh),
+        What::CornerMusic => bar::corner_music_size(st, sh),
         What::Bounce => bar::bounce_size(st, ctx),
         What::Settings(_) => (settings::W.min(ctx.w - 24.0), settings::H.min(ctx.h - 90.0)),
         What::Welcome(_) => welcome::SIZE,
@@ -252,7 +257,7 @@ pub fn radius(st: &State, w: &What, h: f32) -> f32 {
         match w {
             What::Island(_) | What::Hud => (h / 2.0).min(14.0),
             What::Bounce => 12.0,
-            What::CornerStats => 10.0,
+            What::CornerStats | What::CornerMusic => 10.0,
             What::Menu(_) | What::Carried(_) | What::Widget(smooth_core::config::Island::Tray) => 12.0,
             What::Tip(_) => 8.0,
             What::Widget(_) | What::Weather | What::Calendar | What::Windows(_) | What::Note => 14.0,
@@ -260,7 +265,7 @@ pub fn radius(st: &State, w: &What, h: f32) -> f32 {
         }
     } else {
         match w {
-            What::Island(_) | What::Hud | What::CornerStats => (h / 2.0).min(24.0),
+            What::Island(_) | What::Hud | What::CornerStats | What::CornerMusic => (h / 2.0).min(24.0),
             What::Bounce => 16.0,
             What::Menu(_) | What::Widget(smooth_core::config::Island::Tray) => 18.0,
             What::Carried(_) => 15.0,
@@ -300,6 +305,7 @@ pub fn draw(ui: &mut Ui, w: &What) {
         }
         What::Hud => bar::hud_draw(ui),
         What::CornerStats => bar::corner_stats(ui),
+        What::CornerMusic => bar::corner_music(ui),
         What::Bounce => bar::bounce_draw(ui),
         What::Settings(p) => settings::draw(ui, *p),
         What::Welcome(n) => welcome::draw(ui, *n),

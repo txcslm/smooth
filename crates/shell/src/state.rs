@@ -60,6 +60,8 @@ pub enum What {
     Note,
     Hud,
     CornerStats,
+    /// Compact clickable mini music bar sitting above the corner clock while music is active.
+    CornerMusic,
     /// Persistent macOS-style bouncing notification app icon at the screen edge while the bar is hidden.
     Bounce,
     Settings(Page),

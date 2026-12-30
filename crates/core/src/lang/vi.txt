@@ -437,6 +437,7 @@ Motion = Hiệu ứng chuyển động
 Animations = Hiệu ứng động
 Character = Kiểu chuyển động
 Springy = Nảy nhẹ
+Fluid = Mượt mà
 Calm = Êm dịu
 Speed = Tốc độ
 Relaxed = Thư giãn
