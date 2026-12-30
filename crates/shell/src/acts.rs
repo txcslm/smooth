@@ -261,11 +261,13 @@ impl App {
                 c.bar.icons.remove(&id);
             }),
             Act::CloseApp(id) => {
+                self.clear_alert(&id);
                 for h in self.windows_of(&id, at.monitor) {
                     wins::close(h);
                 }
             }
             Act::EndTask(id) => {
+                self.clear_alert(&id);
                 let mut pids: Vec<u32> = self.st.wins.iter().filter(|w| self.st.owner.get(&w.hwnd) == Some(&id)).map(|w| w.pid).collect();
                 pids.sort_unstable();
                 pids.dedup();
@@ -853,6 +855,13 @@ impl App {
         }
     }
     fn dismiss(&mut self, id: u32) {
+        let mut senders: Vec<String> = vec![];
+        if let Some(n) = self.st.note(id) {
+            let s = self.st.sender(n);
+            if !s.is_empty() {
+                senders.push(s);
+            }
+        }
         // Windows may have filed the message of a tray icon under a number of its own.
         let shown = self.st.toast.as_ref().map(|t| &t.note).filter(|n| n.id == 0 && id == 0);
         if let Some(filed) = shown.and_then(|c| self.st.notes.iter().find(|n| self.st.same_message(c, n))).map(|n| n.id) {
@@ -865,6 +874,11 @@ impl App {
         }
         if let Some(Toast { to: To::Timer(_), .. }) = self.st.toast.take_if(|t| t.note.id == id) {
             audio::ring(false);
+        }
+        for s in senders {
+            if !self.st.notes.iter().any(|n| self.st.same_app(&self.st.sender(n), &s)) {
+                self.clear_alert(&s);
+            }
         }
         self.dirty |= topic::NOTES;
     }

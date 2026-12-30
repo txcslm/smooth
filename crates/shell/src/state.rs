@@ -1393,15 +1393,41 @@ impl State {
     pub fn progress(&self, t: &Task) -> Option<os::tray::Progress> {
         t.windows.iter().filter_map(|w| self.progress.get(w)).filter(|_| self.cfg.bar.badges).min_by_key(|p| p.percent).copied()
     }
-    /// Whether two app ids refer to the same application (including browser profiles).
+    /// Whether two app ids refer to the same application (including browser profiles and AUMID/exe pairs).
     pub fn same_app(&self, a: &str, b: &str) -> bool {
-        !a.is_empty()
-            && !b.is_empty()
-            && (a.eq_ignore_ascii_case(b)
-                || smooth_core::tasks::is_profile(a, b)
-                || smooth_core::tasks::is_profile(b, a)
-                || self.profile(a).is_some_and(|p| p.app.eq_ignore_ascii_case(b))
-                || self.profile(b).is_some_and(|p| p.app.eq_ignore_ascii_case(a)))
+        if a.is_empty() || b.is_empty() {
+            return false;
+        }
+        if a.eq_ignore_ascii_case(b)
+            || smooth_core::tasks::is_profile(a, b)
+            || smooth_core::tasks::is_profile(b, a)
+            || self.profile(a).is_some_and(|p| p.app.eq_ignore_ascii_case(b))
+            || self.profile(b).is_some_and(|p| p.app.eq_ignore_ascii_case(a))
+        {
+            return true;
+        }
+        let app_a = self.app(a);
+        let app_b = self.app(b);
+        if app_a.is_some_and(|x| !x.target.is_empty() && x.target.eq_ignore_ascii_case(b))
+            || app_b.is_some_and(|x| !x.target.is_empty() && x.target.eq_ignore_ascii_case(a))
+            || matches!((app_a, app_b), (Some(x), Some(y)) if !x.target.is_empty() && x.target.eq_ignore_ascii_case(&y.target))
+        {
+            return true;
+        }
+        if self.wins.iter().any(|w| {
+            (w.aumid.eq_ignore_ascii_case(a) && w.exe.eq_ignore_ascii_case(b))
+                || (w.aumid.eq_ignore_ascii_case(b) && w.exe.eq_ignore_ascii_case(a))
+        }) {
+            return true;
+        }
+        if a.contains('\\') && b.contains('\\') {
+            let sa = os::util::file_stem(a);
+            let sb = os::util::file_stem(b);
+            if !sa.is_empty() && sa.eq_ignore_ascii_case(&sb) {
+                return true;
+            }
+        }
+        false
     }
     /// Does a program want the user?
     pub fn alert(&self, t: &Task) -> bool {
@@ -1413,11 +1439,57 @@ impl State {
     pub fn has_alerts(&self) -> bool {
         !self.attention.is_empty() || !self.notified.is_empty() || self.t3().is_some() && self.agents.iter().flatten().any(|a| a.phase.waits())
     }
+    /// Prune `notified` entries whose app closed all its windows or is no longer present anywhere
+    /// (no open windows, no tray icon, no active notification in Action Center, no Store badge).
+    pub fn prune_closed_alerts(&mut self, prev_owners: &HashMap<isize, String>, tray_apps: &HashSet<String>) -> bool {
+        if self.notified.is_empty() {
+            return false;
+        }
+        let before = self.notified.len();
+        let drop_ids: Vec<String> = self
+            .notified
+            .iter()
+            .filter(|id| {
+                let had_window = prev_owners.values().any(|o| self.same_app(o, id));
+                let has_window = self.owner.values().any(|o| self.same_app(o, id));
+                if had_window && !has_window {
+                    return true;
+                }
+                if has_window {
+                    return false;
+                }
+                let name = self.app_name(id);
+                let has_tray = tray_apps.iter().any(|t| self.same_app(t, id) || (!name.is_empty() && self.app_name(t).eq_ignore_ascii_case(&name)));
+                if has_tray {
+                    return false;
+                }
+                // An app with neither open windows nor a tray icon only stays alerted if it is pinned
+                // on the dock and still carries an active Windows notification or Store badge.
+                let is_pinned = self.tasks.iter().any(|t| t.pinned && self.same_app(&t.id, id));
+                if !is_pinned {
+                    return true;
+                }
+                let has_note = self.notes.iter().any(|n| self.same_app(&self.sender(n), id));
+                let has_number = self.numbers.iter().any(|(k, v)| !v.is_empty() && v != "0" && self.same_app(k, id));
+                !has_note && !has_number
+            })
+            .cloned()
+            .collect();
+        for id in drop_ids {
+            self.notified.remove(&id);
+        }
+        self.notified.len() != before
+    }
     /// Ordered list of up to 3 app ids requesting attention on `monitor` (for the edge bounce capsule).
     pub fn alerting_apps(&self, monitor: isize) -> Vec<String> {
         let mut out: Vec<String> = vec![];
         let mut push = |id: String| {
-            if !id.is_empty() && out.len() < 3 && !out.iter().any(|x| self.same_app(x, &id)) {
+            if id.is_empty() || out.len() >= 3 {
+                return;
+            }
+            let name = self.app_name(&id);
+            let dup = out.iter().any(|x| self.same_app(x, &id) || (!name.is_empty() && self.app_name(x).eq_ignore_ascii_case(&name)));
+            if !dup {
                 out.push(id);
             }
         };
@@ -1842,5 +1914,38 @@ pub mod tests {
         st.notified.insert("Discord".into());
         st.notified.insert("Slack".into());
         assert_eq!(st.alerting_apps(0).len(), 3, "capped at 3 edge bounce icons");
+    }
+    #[test]
+    fn duplicate_app_ids_collapse_and_closed_app_alerts_prune() {
+        let mut st = State::new(Config::default(), os::util::SystemLook { dark: true, transparency: true, animations: true, h24: true, language: "en", accent: None });
+        st.apps.push(os::apps::App {
+            id: "Adobe.Acrobat.Updater".into(),
+            name: "Adobe Acrobat Updater".into(),
+            target: r"C:\Program Files\Adobe\AdobeARM.exe".into(),
+            ..Default::default()
+        });
+        assert!(st.same_app("Adobe.Acrobat.Updater", r"C:\Program Files\Adobe\AdobeARM.exe"));
+        assert!(st.same_app(
+            r"{7C5A40EF-A0FB-4BFC-874A-C0F2E0B9FA8E}\Common Files\Adobe\ARM\1.0\AdobeARM.exe",
+            r"C:\Program Files (x86)\Common Files\Adobe\ARM\1.0\AdobeARM.exe"
+        ));
+        st.notified.insert("Adobe.Acrobat.Updater".into());
+        st.notified.insert(r"C:\Program Files\Adobe\AdobeARM.exe".into());
+        assert_eq!(st.alerting_apps(0).len(), 1, "AUMID and exe path must not produce duplicate bounce icons");
+
+        // App had an open window, then closed: alert must prune immediately.
+        let mut prev_owners = HashMap::new();
+        prev_owners.insert(42, "Adobe.Acrobat.Updater".into());
+        assert!(st.prune_closed_alerts(&prev_owners, &HashSet::new()));
+        assert!(st.notified.is_empty());
+
+        // Tray-only app stays alerted while its tray icon exists, then prunes once the tray icon disappears.
+        st.notified.insert("Telegram".into());
+        let mut tray = HashSet::new();
+        tray.insert("Telegram".into());
+        assert!(!st.prune_closed_alerts(&HashMap::new(), &tray));
+        assert!(st.notified.contains("Telegram"));
+        assert!(st.prune_closed_alerts(&HashMap::new(), &HashSet::new()));
+        assert!(st.notified.is_empty());
     }
 }

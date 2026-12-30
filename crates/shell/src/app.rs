@@ -27,7 +27,7 @@ use smooth_core::{rect, Rect};
 use smooth_motion::{Motion, Speed, Style};
 use smooth_platform as os;
 use smooth_platform::{audio, badges, keyboard, keys, media, net, notify, power, stats, taskbar, tray, util, wins};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
 use std::rc::Rc;
 use std::sync::atomic::Ordering::Relaxed;
@@ -384,6 +384,8 @@ pub struct App {
     badge_hashes: HashMap<isize, u64>,
     badges_seen: bool,
     numbers_seen: bool,
+    /// App ids currently owning an available system-tray icon.
+    tray_apps: HashSet<String>,
     quit: bool,
 }
 
@@ -541,6 +543,7 @@ impl App {
             badge_hashes: HashMap::new(),
             badges_seen: false,
             numbers_seen: false,
+            tray_apps: HashSet::new(),
             quit: false,
         };
         a.tidy();
@@ -1511,11 +1514,13 @@ impl App {
             return;
         }
         let mut changed = false;
-        let matching_notified: Vec<String> = self.st.notified.iter().filter(|x| self.st.same_app(x, id)).cloned().collect();
+        let name = self.st.app_name(id);
+        let matches_id = |x: &str| self.st.same_app(x, id) || (!name.is_empty() && self.st.app_name(x).eq_ignore_ascii_case(&name));
+        let matching_notified: Vec<String> = self.st.notified.iter().filter(|x| matches_id(x)).cloned().collect();
+        let matching_wins: Vec<isize> = self.st.attention.iter().copied().filter(|h| self.st.owner.get(h).is_some_and(|o| matches_id(o))).collect();
         for k in matching_notified {
             changed |= self.st.notified.remove(&k);
         }
-        let matching_wins: Vec<isize> = self.st.attention.iter().copied().filter(|h| self.st.owner.get(h).is_some_and(|o| self.st.same_app(o, id))).collect();
         for w in matching_wins {
             changed |= self.st.attention.remove(&w);
         }
@@ -1532,7 +1537,11 @@ impl App {
         if id.is_empty() || self.is_active_app(&id) || self.quiet() || self.st.cfg.alerts.muted.contains(&id) {
             return false;
         }
-        let inserted = self.st.notified.insert(id);
+        // Canonicalize to the taskbar task's id when present so dock & bounce share one identity.
+        let id = self.st.tasks.iter().find(|t| self.st.same_app(&t.id, &id)).map(|t| t.id.clone()).unwrap_or(id);
+        let name = self.st.app_name(&id);
+        let already = self.st.notified.iter().any(|x| self.st.same_app(x, &id) || (!name.is_empty() && self.st.app_name(x).eq_ignore_ascii_case(&name)));
+        let inserted = if already { false } else { self.st.notified.insert(id) };
         self.dirty |= topic::APPS;
         if self.st.cfg.bar.hop && !self.motion.reduced {
             self.later(Tick::Bounce, 180);
@@ -2492,7 +2501,11 @@ impl App {
         // Older windows are at the back.
         let new: Vec<isize> = list.iter().rev().map(|w| w.hwnd).filter(|h| !st.opened.contains(h)).collect();
         st.opened.extend(new);
-        (st.wins, st.owner, st.tasks) = (list, owner, tasks);
+        let prev_owner = std::mem::replace(&mut st.owner, owner);
+        (st.wins, st.tasks) = (list, tasks);
+        if st.prune_closed_alerts(&prev_owner, &self.tray_apps) {
+            self.dirty |= topic::APPS | topic::NOTES;
+        }
         self.recent.retain(|h| wins::exists(*h));
         for h in self.switch_all.clone() {
             if !self.st.wins.iter().any(|w| w.hwnd == h) {
@@ -3040,7 +3053,17 @@ impl App {
             notify::Event::Denied => self.st.notes_denied = true,
             notify::Event::All(v, new) => {
                 self.st.notes_denied = false;
+                let prev_senders: Vec<String> = self.st.notes.iter().map(|n| self.st.sender(n)).filter(|s| !s.is_empty()).collect();
                 self.st.notes = v;
+                // If an app's notifications were all cleared/dismissed in Windows, drop its bounce alert unless still flashing/badged.
+                for s in prev_senders {
+                    let still_has_note = self.st.notes.iter().any(|n| self.st.same_app(&self.st.sender(n), &s));
+                    let still_flashing = self.st.attention.iter().any(|h| self.st.owner.get(h).is_some_and(|o| self.st.same_app(o, &s)));
+                    let still_badged = self.st.badges.keys().any(|h| self.st.owner.get(h).is_some_and(|o| self.st.same_app(o, &s)));
+                    if !still_has_note && !still_flashing && !still_badged {
+                        self.clear_alert(&s);
+                    }
+                }
                 if !new.is_empty() {
                     self.banner.told(Instant::now());
                 }
@@ -3251,12 +3274,29 @@ impl App {
     fn tray(&mut self, e: tray::Event) {
         match e {
             tray::Event::Icons(mut v) => {
+                let mut new_tray_apps: HashSet<String> = HashSet::new();
                 // Without words of its own, an icon goes by the name of its program.
-                for i in v.iter_mut().filter(|i| i.available() && i.tip.trim().is_empty()) {
+                for i in v.iter_mut().filter(|i| i.available()) {
                     let id = self.st.app_of(util::process_path(tray::owner_pid(i)).unwrap_or_default());
-                    i.tip = self.st.app_name(&id);
+                    if !id.is_empty() {
+                        new_tray_apps.insert(id.clone());
+                    }
+                    if i.tip.trim().is_empty() {
+                        i.tip = self.st.app_name(&id);
+                    }
                 }
+                let gone_tray: Vec<String> = self.tray_apps.difference(&new_tray_apps).cloned().collect();
+                self.tray_apps = new_tray_apps;
                 self.st.tray = v;
+                for gone in gone_tray {
+                    if !self.st.owner.values().any(|o| self.st.same_app(o, &gone)) {
+                        self.clear_alert(&gone);
+                    }
+                }
+                let empty_prev = HashMap::new();
+                if self.st.prune_closed_alerts(&empty_prev, &self.tray_apps) {
+                    self.dirty |= topic::APPS | topic::NOTES;
+                }
                 self.tray_pictures();
                 self.dirty |= topic::TRAY;
             }
@@ -3271,6 +3311,7 @@ impl App {
                 };
                 let new_hashes: HashMap<isize, u64> = all.iter().map(|(w, p)| (*w, sig(p))).collect();
                 let mut changed: Vec<String> = vec![];
+                let mut cleared: Vec<String> = vec![];
                 if self.badges_seen {
                     for (w, h) in &new_hashes {
                         if self.badge_hashes.get(w) != Some(h) {
@@ -3280,10 +3321,25 @@ impl App {
                             }
                         }
                     }
+                    for w in self.badge_hashes.keys() {
+                        if !new_hashes.contains_key(w) {
+                            if let Some(id) = self.st.owner.get(w).cloned() {
+                                cleared.push(id);
+                            }
+                        }
+                    }
                 }
                 self.badge_hashes = new_hashes;
                 self.badges_seen = true;
                 self.st.badges = all.into_iter().map(|(w, p)| (w, Bitmap::new(p.w, p.h, p.bgra.clone()))).collect();
+                for id in cleared {
+                    let still_badged = self.st.badges.keys().any(|h| self.st.owner.get(h).is_some_and(|o| self.st.same_app(o, &id)));
+                    let still_flashing = self.st.attention.iter().any(|h| self.st.owner.get(h).is_some_and(|o| self.st.same_app(o, &id)));
+                    let still_noted = self.st.notes.iter().any(|n| self.st.same_app(&self.st.sender(n), &id));
+                    if !still_badged && !still_flashing && !still_noted {
+                        self.clear_alert(&id);
+                    }
+                }
                 for id in changed {
                     self.mark_alert(id);
                 }
