@@ -161,7 +161,7 @@ impl App {
             }
             Act::App(id) => {
                 self.clear_alert(&id);
-                self.app(&id, at.monitor);
+                self.app_from(&id, at.monitor, Some(at.from));
             }
             Act::DismissBounce(id) => self.clear_alert(&id),
             Act::Seek(to) => {
@@ -178,11 +178,11 @@ impl App {
             }
             Act::One(id, w) => {
                 self.clear_alert(&id);
-                self.turn_to(&self.st.icon_of(&id, w), &[w]);
+                self.turn_to_from(&self.st.icon_of(&id, w), &[w], Some((at.monitor, at.from)));
             }
             Act::Windows(id) => self.open(What::Windows(id), Some(at.monitor), Some(at.from)),
-            Act::Launch(id) => self.launch(id, false),
-            Act::Admin(id) => self.launch(id, true),
+            Act::Launch(id) => self.launch_from(id, false, Some((at.monitor, at.from))),
+            Act::Admin(id) => self.launch_from(id, true, Some((at.monitor, at.from))),
             Act::Jump(exe, args) => {
                 self.expect();
                 self.close(false);
@@ -190,7 +190,7 @@ impl App {
                     util::run(&exe, &args, false);
                 });
             }
-            Act::NewWindow(id) => self.launch(id, false),
+            Act::NewWindow(id) => self.launch_from(id, false, Some((at.monitor, at.from))),
             Act::Pin(id) => {
                 let mut v = self.st.pins().to_vec();
                 if !v.contains(&id) {
@@ -211,7 +211,7 @@ impl App {
             Act::StartPin(id, on) => {
                 self.arrange(|p| p.set_pin(&id, on));
             }
-            Act::StartTile(Tile::App(id)) => self.launch(id, false),
+            Act::StartTile(Tile::App(id)) => self.launch_from(id, false, Some((at.monitor, at.from))),
             Act::StartTile(Tile::Folder(id)) => self.show_folder(Some(id)),
             Act::EditFolder(id) => {
                 self.show_folder(Some(id));
@@ -769,15 +769,15 @@ impl App {
         self.st.windows_on(id, monitor).iter().map(|w| w.hwnd).collect()
     }
     /// A click on an app: start it, bring it forward, put it away, or go to its next window.
-    fn app(&mut self, id: &str, monitor: isize) {
+    fn app_from(&mut self, id: &str, monitor: isize, from: Option<Rect>) {
         let w = self.windows_of(id, monitor);
         if w.is_empty() {
-            return self.launch(id.to_string(), false);
+            return self.launch_from(id.to_string(), false, from.map(|r| (monitor, r)));
         }
-        self.turn_to(id, &w);
+        self.turn_to_from(id, &w, from.map(|r| (monitor, r)));
     }
     /// The same for some windows, front to back, and the picture they share.
-    fn turn_to(&mut self, id: &str, w: &[isize]) {
+    fn turn_to_from(&mut self, id: &str, w: &[isize], from: Option<(isize, Rect)>) {
         let front = w.iter().position(|h| *h == self.st.active);
         let away = front.is_some_and(|i| wins::minimized(w[i]));
         match front.filter(|_| !away) {
@@ -789,13 +789,21 @@ impl App {
             Some(_) => {
                 self.close(false);
                 self.poke(id, Poke::Hop(STEP));
+                let target = *w.last().unwrap();
+                if let Some((mon, rect)) = from {
+                    self.animate_window_emerge(id, target, mon, rect);
+                }
                 // The one at the very back comes next, so clicking again goes through all of them.
-                wins::activate(*w.last().unwrap());
+                wins::activate(target);
             }
             None => {
                 self.close(false);
                 self.poke(id, Poke::Hop(STEP));
-                wins::activate(w[0]);
+                let target = w[0];
+                if let Some((mon, rect)) = from {
+                    self.animate_window_emerge(id, target, mon, rect);
+                }
+                wins::activate(target);
             }
         }
     }
@@ -819,6 +827,12 @@ impl App {
         wins::activate(w);
     }
     fn launch(&mut self, id: String, admin: bool) {
+        self.launch_from(id, admin, None);
+    }
+    fn launch_from(&mut self, id: String, admin: bool, from: Option<(isize, Rect)>) {
+        if let Some((mon, rect)) = from {
+            self.animate_launch(&id, mon, rect);
+        }
         self.expect();
         self.close(false);
         self.starts(&id);

@@ -843,6 +843,12 @@ impl Overlay {
                         if let Some(sp) = motion.pop_spring() {
                             note(smooth_compose::glass::go(&s.glass.root, h!("Offset.X"), Some(22.0 * self.scale), 0.0, Some(sp), Duration::ZERO));
                         }
+                    } else if st.cfg.bar.edge == Edge::Left
+                        && matches!(p.what, What::Start | What::Windows(_) | What::Home | What::Quick(_) | What::Widget(_))
+                    {
+                        if let Some(sp) = motion.pop_spring() {
+                            note(smooth_compose::glass::go(&s.glass.root, h!("Offset.X"), Some(-28.0 * self.scale), 0.0, Some(sp), Duration::ZERO));
+                        }
                     }
                     *slot = Some(s);
                 }
@@ -1593,6 +1599,73 @@ impl Overlay {
     /// Is this place along the desktop in a corner that was left? A bar that is out has all of its edge.
     pub fn spares(&self, x: i32) -> bool {
         self.side != Side::Here && x >= self.m.x + self.m.w - self.spared
+    }
+    /// Light up a crisp accent glow ripple right in a screen corner (macOS Hot Corner feedback).
+    pub fn corner_glow(&mut self, c: Corner, motion: Motion) {
+        let time = motion.bloom();
+        if time.is_zero() {
+            return;
+        }
+        if self.side == Side::Gone && (self.out || self.hide_at.is_some()) {
+            self.wake();
+            self.hide_at = Some(Instant::now() + time);
+        }
+        let (tx, ty) = match c {
+            Corner::TopLeft => (0.0, 0.0),
+            Corner::TopRight => (self.m.w as f32, 0.0),
+            Corner::BottomLeft => (0.0, self.m.h as f32),
+            Corner::BottomRight => (self.m.w as f32, self.m.h as f32),
+            Corner::Off => return,
+        };
+        let _ = self.touch.at(tx, ty, time);
+    }
+    /// Immediate tactile macOS Launchpad icon bloom out of a Start menu tile or dock button.
+    pub fn launch_bloom(&mut self, st: &State, motion: Motion, id: &str, from: Rect) {
+        if motion.reduced {
+            return;
+        }
+        let time = motion.flight().max(Duration::from_millis(360)).min(Duration::from_millis(440));
+        if self.side == Side::Gone && (self.out || self.hide_at.is_some()) {
+            self.wake();
+            self.hide_at = Some(Instant::now() + time + Duration::from_millis(40));
+        }
+        let origin = if from.w >= 4.0 && from.h >= 4.0 { from } else { rect(st.cfg.bar.distance + 8.0, 28.0, 44.0, 44.0) };
+        let icon = st.app_icon(id);
+        if let Ok(v) = smooth_compose::play::launch_bloom(&self.gfx, icon.as_deref(), st.pal.accent, self.scale, px(origin, self.scale), st.cfg.bar.edge.vertical(), time) {
+            if self.panels.Children().and_then(|c| c.InsertAtTop(&v)).is_ok() {
+                self.fading_drags.push((v, Instant::now() + time));
+            }
+        }
+    }
+    /// Smooth macOS-style window unfold gliding from a Start menu tile / dock icon (`from` in UI units)
+    /// into the newly opened or restored window's desktop bounds (`to_desktop` in physical pixels).
+    pub fn window_emerge(&mut self, st: &State, motion: Motion, id: &str, from: Rect, to_desktop: Rect) {
+        if motion.reduced {
+            return;
+        }
+        let time = motion.flight().max(Duration::from_millis(360)).min(Duration::from_millis(460));
+        if self.side == Side::Gone && (self.out || self.hide_at.is_some()) {
+            self.wake();
+            self.hide_at = Some(Instant::now() + time + Duration::from_millis(40));
+        }
+        let origin = if from.w >= 4.0 && from.h >= 4.0 { from } else { rect(st.cfg.bar.distance + 8.0, 28.0, 44.0, 44.0) };
+        let to = to_desktop.offset(-self.m.x as f32, -self.m.y as f32);
+        let icon = st.app_icon(id);
+        if let Ok(v) = smooth_compose::play::window_emerge(
+            &self.gfx,
+            icon.as_deref(),
+            st.pal.solid,
+            st.pal.rim.0,
+            st.pal.accent,
+            self.scale,
+            px(origin, self.scale),
+            to,
+            time,
+        ) {
+            if self.panels.Children().and_then(|c| c.InsertAtTop(&v)).is_ok() {
+                self.fading_drags.push((v, Instant::now() + time));
+            }
+        }
     }
     /// The pointer touches the edge where the bar is hidden: answer at once.
     pub fn touched(&mut self, st: &State, motion: Motion, pos: f32) {

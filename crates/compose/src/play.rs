@@ -4,7 +4,7 @@ use crate::glass::{fade, fade_late, go, scale, single, span, ui_color, Glass};
 use crate::{Bitmap, Gfx, Painter};
 use smooth_motion::Spring;
 use smooth_shapes::color::Color;
-use smooth_shapes::Rect;
+use smooth_shapes::{rect, Rect};
 use std::cell::Cell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -261,6 +261,101 @@ pub fn fly(gfx: &Rc<Gfx>, b: &Bitmap, k: f32, from: Rect, to: Rect, radius: f32,
         a.SetDuration(span(time))?;
         v.StartAnimation(h!("Opacity"), &a)?;
     }
+    Ok(v)
+}
+
+/// Tactile macOS Launchpad bloom when clicking an app tile in the Start menu: the icon leaps out
+/// along a smooth arc with a soft accent halo and dissolves cleanly. Coordinates are physical pixels.
+pub fn launch_bloom(gfx: &Rc<Gfx>, icon: Option<&Bitmap>, accent: Color, k: f32, from: Rect, left_edge: bool, time: Duration) -> Result<ContainerVisual> {
+    let c = &gfx.compositor;
+    let w = from.w.max(44.0 * k);
+    let h = from.h.max(44.0 * k);
+    let v = afloat(gfx, w, h, k, |p| {
+        let a = p.area();
+        let rad = (12.0_f32).min(a.w / 3.0);
+        p.fill(a, rad, accent.alpha(0.24));
+        p.stroke(a, rad, 1.2, accent.alpha(0.75));
+        if let Some(b) = icon {
+            let s = (a.w.min(a.h) * 0.68).clamp(20.0, 42.0);
+            p.image(b, a.center(s, s), 7.0, 1.0);
+        }
+    })?;
+    v.SetCenterPoint(Vector3 { X: w / 2.0, Y: h / 2.0, Z: 0.0 })?;
+    let ease = c.CreateCubicBezierEasingFunction(Vector2 { X: 0.16, Y: 0.88 }, Vector2 { X: 0.32, Y: 1.0 })?;
+    let (dx, dy) = if left_edge { (72.0 * k, -10.0 * k) } else { (0.0, -56.0 * k) };
+    let anim = |prop: &HSTRING, a0: f32, a1: f32| -> Result<()> {
+        let a = c.CreateScalarKeyFrameAnimation()?;
+        a.InsertKeyFrame(0.0, a0)?;
+        a.InsertKeyFrameWithEasingFunction(1.0, a1, &ease)?;
+        a.SetDuration(span(time))?;
+        v.StartAnimation(prop, &a)
+    };
+    anim(h!("Offset.X"), from.cx() - w / 2.0, from.cx() - w / 2.0 + dx)?;
+    anim(h!("Offset.Y"), from.cy() - h / 2.0, from.cy() - h / 2.0 + dy)?;
+    anim(h!("Scale.X"), 0.92, 1.46)?;
+    anim(h!("Scale.Y"), 0.92, 1.46)?;
+    let op = c.CreateScalarKeyFrameAnimation()?;
+    [(0.0, 0.0), (0.14, 0.96), (0.55, 0.65), (1.0, 0.0)].iter().try_for_each(|(t, o)| op.InsertKeyFrame(*t, *o))?;
+    op.SetDuration(span(time))?;
+    v.StartAnimation(h!("Opacity"), &op)?;
+    Ok(v)
+}
+
+/// Smooth macOS-style window unfold flying from a Start menu tile or dock icon (`from`) straight
+/// into the app window's desktop rectangle (`to`), melting cleanly into the live window.
+#[allow(clippy::too_many_arguments)]
+pub fn window_emerge(gfx: &Rc<Gfx>, icon: Option<&Bitmap>, bg: Color, rim: Color, accent: Color, k: f32, from: Rect, to: Rect, time: Duration) -> Result<ContainerVisual> {
+    let c = &gfx.compositor;
+    let w = to.w.max(120.0 * k);
+    let h = to.h.max(90.0 * k);
+    // Paint at a crisp bounded resolution and stretch to `w x h` so giant maximized windows stay instant & light on VRAM.
+    let paint_w = (w / k).min(640.0).max(160.0);
+    let paint_h = (paint_w * h / w).clamp(110.0, 420.0);
+    let l = gfx.layer()?;
+    l.paint(paint_w, paint_h, 1.0, |p| {
+        let a = p.area();
+        let rad = 12.0;
+        p.fill(a, rad, bg.alpha(0.86));
+        p.fill(rect(a.x + 12.0, a.y + 1.0, (a.w - 24.0).max(0.0), 2.0), 1.0, accent.alpha(0.85));
+        p.stroke(a, rad, 1.2, rim.alpha(0.70));
+        if let Some(b) = icon {
+            let s = (a.w.min(a.h) * 0.22).clamp(32.0, 56.0);
+            p.image(b, a.center(s, s), 9.0, 0.96);
+        }
+    })?;
+    l.stretch()?;
+    l.visual.SetSize(Vector2 { X: w, Y: h })?;
+    let shadow = c.CreateDropShadow()?;
+    shadow.SetMask(l.brush())?;
+    shadow.SetBlurRadius(28.0 * k)?;
+    shadow.SetOffset(Vector3 { X: 0.0, Y: 10.0 * k, Z: 0.0 })?;
+    shadow.SetOpacity(0.40)?;
+    l.visual.SetShadow(&shadow)?;
+
+    let v = c.CreateContainerVisual()?;
+    v.Children()?.InsertAtTop(&l.visual)?;
+    v.SetCenterPoint(Vector3 { X: 0.0, Y: 0.0, Z: 0.0 })?;
+
+    let ease_x = c.CreateCubicBezierEasingFunction(Vector2 { X: 0.16, Y: 0.90 }, Vector2 { X: 0.30, Y: 1.0 })?;
+    let ease_y = c.CreateCubicBezierEasingFunction(Vector2 { X: 0.22, Y: 1.02 }, Vector2 { X: 0.36, Y: 1.0 })?;
+    let sx0 = (from.w / w).clamp(0.06, 0.95);
+    let sy0 = (from.h / h).clamp(0.06, 0.95);
+    let anim = |prop: &HSTRING, a0: f32, a1: f32, ease: &CubicBezierEasingFunction| -> Result<()> {
+        let a = c.CreateScalarKeyFrameAnimation()?;
+        a.InsertKeyFrame(0.0, a0)?;
+        a.InsertKeyFrameWithEasingFunction(1.0, a1, ease)?;
+        a.SetDuration(span(time))?;
+        v.StartAnimation(prop, &a)
+    };
+    anim(h!("Offset.X"), from.x, to.x, &ease_x)?;
+    anim(h!("Offset.Y"), from.y, to.y, &ease_y)?;
+    anim(h!("Scale.X"), sx0, 1.0, &ease_x)?;
+    anim(h!("Scale.Y"), sy0, 1.0, &ease_y)?;
+
+    let op = c.CreateScalarKeyFrameAnimation()?;
+    [(0.0, 0.0), (0.14, 0.90), (0.58, 0.72), (1.0, 0.0)].iter().try_for_each(|(t, o)| op.InsertKeyFrame(*t, *o))?;
+    op.SetDuration(span(time))?;
+    v.StartAnimation(h!("Opacity"), &op)?;
     Ok(v)
 }
 

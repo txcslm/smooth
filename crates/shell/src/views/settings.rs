@@ -347,6 +347,10 @@ fn keys_of(p: Page) -> &'static [&'static str] {
             "bar.floating_panels",
             "bar.corner_stats",
             "bar.right_stage",
+            "bar.corner_tl",
+            "bar.corner_tr",
+            "bar.corner_bl",
+            "bar.corner_br",
             "bar.hide",
             "bar.edge_glow",
             "bar.line",
@@ -651,6 +655,27 @@ fn bar(l: &mut List) {
     }
     l.toggle(tr("Corner monitor"), tr("Quiet Braille CPU and RAM load in the bottom-right corner"), cfg.bar.corner_stats, |c| c.bar.corner_stats ^= true);
     l.toggle(tr("Right window strip"), tr("Hover the right edge to switch or close open windows"), cfg.bar.right_stage, |c| c.bar.right_stage ^= true);
+    l.section(tr("Hot corners"));
+    l.pick(
+        tr("Top left corner"),
+        "",
+        picks!(cfg.bar.corner_tl, bar.corner_tl; tr("Off") => HotCorner::Off, tr("Show desktop") => HotCorner::ShowDesktop, tr("Switch windows") => HotCorner::Switcher, tr("Right window strip") => HotCorner::Stage, tr("Start") => HotCorner::Start, tr("Lock") => HotCorner::Lock),
+    );
+    l.pick(
+        tr("Top right corner"),
+        "",
+        picks!(cfg.bar.corner_tr, bar.corner_tr; tr("Off") => HotCorner::Off, tr("Show desktop") => HotCorner::ShowDesktop, tr("Switch windows") => HotCorner::Switcher, tr("Right window strip") => HotCorner::Stage, tr("Start") => HotCorner::Start, tr("Lock") => HotCorner::Lock),
+    );
+    l.pick(
+        tr("Bottom left corner"),
+        "",
+        picks!(cfg.bar.corner_bl, bar.corner_bl; tr("Off") => HotCorner::Off, tr("Show desktop") => HotCorner::ShowDesktop, tr("Switch windows") => HotCorner::Switcher, tr("Right window strip") => HotCorner::Stage, tr("Start") => HotCorner::Start, tr("Lock") => HotCorner::Lock),
+    );
+    l.pick(
+        tr("Bottom right corner"),
+        "",
+        picks!(cfg.bar.corner_br, bar.corner_br; tr("Off") => HotCorner::Off, tr("Show desktop") => HotCorner::ShowDesktop, tr("Switch windows") => HotCorner::Switcher, tr("Right window strip") => HotCorner::Stage, tr("Start") => HotCorner::Start, tr("Lock") => HotCorner::Lock),
+    );
     hiding(l, cfg.bar.hide, |h| Rc::new(move |c: &mut Config| c.bar.hide = h));
     if cfg.bar.hide == Hide::Never {
         l.toggle(tr("Keep space for the bar"), tr("Maximised windows end above it"), cfg.bar.reserve_space, |c| c.bar.reserve_space ^= true);

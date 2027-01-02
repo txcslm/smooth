@@ -145,6 +145,10 @@ choice!(
 );
 choice!(MotionStyle { Springy, Fluid, Calm });
 choice!(
+    /// Interactive screen-corner action (macOS Hot Corners).
+    HotCorner { Off, ShowDesktop, Switcher, Stage, Start, Lock }
+);
+choice!(
     /// Whether to go easy on the battery: while Windows does, in any case, or never.
     Saving { Windows, Always, Never }
 );
@@ -510,6 +514,11 @@ pub struct Bar {
     pub corner_stats: bool,
     /// Right-edge live window strip (hover right edge to switch or close windows).
     pub right_stage: bool,
+    /// Interactive screen-corner actions (macOS Hot Corners).
+    pub corner_tl: HotCorner,
+    pub corner_tr: HotCorner,
+    pub corner_bl: HotCorner,
+    pub corner_br: HotCorner,
     pub disk: DiskShows,
     /// Which drive the disk island is about, by its letter. Empty is the first one, `all` all of them together.
     pub drive: String,
@@ -555,6 +564,20 @@ pub struct OnScreen {
 
 impl Bar {
     pub const ALL_DRIVES: &'static str = "all";
+    /// Configured macOS-style hot corner action for `c`.
+    pub fn hot_corner(&self, c: Corner) -> HotCorner {
+        match c {
+            Corner::TopLeft => self.corner_tl,
+            Corner::TopRight => self.corner_tr,
+            Corner::BottomLeft => self.corner_bl,
+            Corner::BottomRight => self.corner_br,
+            Corner::Off => HotCorner::Off,
+        }
+    }
+    /// Whether at least one interactive screen corner is enabled.
+    pub fn has_hot_corners(&self) -> bool {
+        [self.corner_tl, self.corner_tr, self.corner_bl, self.corner_br].iter().any(|c| *c != HotCorner::Off)
+    }
     /// The drives the disk island is about. One that is not there may come back; until then it is the first.
     pub fn drives<'a, T>(&self, all: &'a [T], letter: impl Fn(&T) -> char) -> &'a [T] {
         let one = |d: &T| self.drive.len() == 1 && self.drive.starts_with(letter(d));
@@ -1102,6 +1125,10 @@ impl Default for Bar {
             meters: Meters::Full,
             corner_stats: false,
             right_stage: false,
+            corner_tl: HotCorner::Switcher,
+            corner_tr: HotCorner::Off,
+            corner_bl: HotCorner::Off,
+            corner_br: HotCorner::ShowDesktop,
             disk: DiskShows::Free,
             drive: String::new(),
             adapter: String::new(),

@@ -343,6 +343,21 @@ pub struct Landing {
 fn from(r: RECT) -> Rect {
     rect(r.left as f32, r.top as f32, (r.right - r.left) as f32, (r.bottom - r.top) as f32)
 }
+/// Visible desktop bounds of window `h` in physical screen pixels (`None` if minimized or invalid).
+pub fn bounds(h: isize) -> Option<Rect> {
+    unsafe {
+        let w = hwnd(h);
+        if !IsWindow(Some(w)).as_bool() || IsIconic(w).as_bool() {
+            return None;
+        }
+        let mut r = RECT::default();
+        if DwmGetWindowAttribute(w, DWMWA_EXTENDED_FRAME_BOUNDS, &mut r as *mut _ as _, size_of::<RECT>() as u32).is_err() {
+            GetWindowRect(w, &mut r).ok()?;
+        }
+        let out = from(r);
+        (out.w >= 40.0 && out.h >= 40.0).then_some(out)
+    }
+}
 /// Where window `h` goes when it is dropped at that point of the desktop. A maximised one stays
 /// maximised and a full-screen one full-screen, so on the screen they are on they go nowhere.
 /// Others keep their size.

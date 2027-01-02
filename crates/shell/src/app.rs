@@ -13,7 +13,7 @@ use smooth_compose::{Bitmap, Gfx};
 use smooth_core::agents::{Agent, Phase};
 use smooth_core::color::Color;
 use smooth_core::config::{
-    Agents, AppsAs, AppsOn, Backing, Config, Corner, DiskShows, Edge, Glass, GpuShows, Hide, Island, MotionSpeed, MotionStyle, Scrolling, Seat, Shows, StartButton, Symbol, TellOn, Theme, Tile,
+    Agents, AppsAs, AppsOn, Backing, Config, Corner, DiskShows, Edge, Glass, GpuShows, Hide, HotCorner, Island, MotionSpeed, MotionStyle, Scrolling, Seat, Shows, StartButton, Symbol, TellOn, Theme, Tile,
 };
 use smooth_core::edit::TextBox;
 use smooth_core::i18n::tr;
@@ -394,6 +394,11 @@ pub struct App {
     base_accent: Color,
     current_accent: Color,
     accent_morph: Option<(Color, Color, Instant)>,
+    /// Interactive macOS-style screen corner dwell & hysteresis latch.
+    hot_corner_armed: Option<(isize, Corner, Instant)>,
+    hot_corner_fired: Option<(isize, Corner)>,
+    /// Pending app launch from Start menu / dock so the newly opened window glides out from that tile.
+    pending_launch: Option<(String, isize, Rect, Instant)>,
     quit: bool,
 }
 
@@ -555,6 +560,9 @@ impl App {
             base_accent: Color::WHITE,
             current_accent: Color::WHITE,
             accent_morph: None,
+            hot_corner_armed: None,
+            hot_corner_fired: None,
+            pending_launch: None,
             quit: false,
         };
         a.tidy();
@@ -782,9 +790,10 @@ impl App {
         } else if !corner {
             self.cancel(Tick::ClockAnim);
         }
-        if corner && !self.waiting(Tick::CornerHover) {
-            self.after(Tick::CornerHover, 70);
-        } else if !corner {
+        let hover_poll = (corner || self.st.cfg.bar.has_hot_corners()) && self.visible && !self.game;
+        if hover_poll && !self.waiting(Tick::CornerHover) {
+            self.after(Tick::CornerHover, 65);
+        } else if !hover_poll {
             self.cancel(Tick::CornerHover);
         }
         let alerting = self.visible && !self.game && !self.quiet() && self.st.has_alerts() && self.st.cfg.bar.hop && !self.motion.reduced;
@@ -1067,13 +1076,20 @@ impl App {
                 }
             }
             Tick::CornerHover => {
-                if self.st.cfg.bar.corner_stats && self.visible && !self.game {
+                if self.visible && !self.game {
                     let cursor = util::cursor();
-                    let main = self.st.main;
-                    if let Some(s) = self.screens.iter_mut().find(|s| s.m.id == main) {
-                        s.update_corner_ghost(cursor, self.motion);
+                    if self.st.cfg.bar.corner_stats {
+                        let main = self.st.main;
+                        if let Some(s) = self.screens.iter_mut().find(|s| s.m.id == main) {
+                            s.update_corner_ghost(cursor, self.motion);
+                        }
                     }
-                    self.later(Tick::CornerHover, 70);
+                    if self.st.cfg.bar.has_hot_corners() {
+                        self.check_hot_corners(cursor);
+                    }
+                    if self.st.cfg.bar.corner_stats || self.st.cfg.bar.has_hot_corners() {
+                        self.later(Tick::CornerHover, 65);
+                    }
                 }
             }
             Tick::AccentMorph => {
@@ -1656,6 +1672,12 @@ impl App {
         }
         if let Some(id) = self.st.owner.get(&h).cloned() {
             self.clear_alert(&id);
+            if let Some((launch_id, mon, from, since)) = self.pending_launch.clone() {
+                if since.elapsed() < Duration::from_secs(6) && self.st.same_app(&id, &launch_id) {
+                    self.pending_launch = None;
+                    self.animate_window_emerge(&launch_id, h, mon, from);
+                }
+            }
         }
         // The time goes to the browser, not to a profile that may be gone tomorrow.
         self.used.0 = self.st.owner.get(&h).map(|id| self.st.profile(id).map_or(id, |p| &p.app).clone()).unwrap_or_default();
@@ -2598,11 +2620,19 @@ impl App {
         st.opened.retain(|h| owner.contains_key(h));
         // Older windows are at the back.
         let new: Vec<isize> = list.iter().rev().map(|w| w.hwnd).filter(|h| !st.opened.contains(h)).collect();
-        st.opened.extend(new);
+        st.opened.extend(&new);
         let prev_owner = std::mem::replace(&mut st.owner, owner);
         (st.wins, st.tasks) = (list, tasks);
         if st.prune_closed_alerts(&prev_owner, &self.tray_apps) {
             self.dirty |= topic::APPS | topic::NOTES;
+        }
+        if let Some((launch_id, mon, from, since)) = self.pending_launch.clone() {
+            if since.elapsed() >= Duration::from_secs(6) {
+                self.pending_launch = None;
+            } else if let Some(&h) = new.iter().find(|h| self.st.owner.get(h).is_some_and(|o| self.st.same_app(o, &launch_id))) {
+                self.pending_launch = None;
+                self.animate_window_emerge(&launch_id, h, mon, from);
+            }
         }
         self.recent.retain(|h| wins::exists(*h));
         for h in self.switch_all.clone() {
@@ -2788,17 +2818,164 @@ impl App {
         let (x, y) = self.pointer();
         (util::monitor_at(x, y) == s.m.id).then(|| if self.st.cfg.bar.edge.vertical() { s.point(0, y - s.m.y).1 } else { s.point(x - s.m.x, 0).0 })
     }
+    /// Play immediate macOS Launchpad bloom from a Start menu tile / dock button and remember the origin
+    /// so the newly opened app window glides smoothly out from that exact spot.
+    pub fn animate_launch(&mut self, id: &str, monitor: isize, from: Rect) {
+        if self.motion.reduced {
+            return;
+        }
+        self.pending_launch = Some((id.to_string(), monitor, from, Instant::now()));
+        if let Some(s) = self.screens.iter_mut().find(|s| s.m.id == monitor) {
+            s.launch_bloom(&self.st, self.motion, id, from);
+        }
+    }
+    /// Unfold a soft macOS window-open visual from `from` (UI units on `monitor`) into `hwnd`'s desktop bounds.
+    pub fn animate_window_emerge(&mut self, id: &str, hwnd: isize, monitor: isize, from: Rect) {
+        if self.motion.reduced {
+            return;
+        }
+        let target_mon = wins::monitor_of(hwnd);
+        let target_mon = if target_mon != 0 { target_mon } else { monitor };
+        let to = wins::bounds(hwnd).or_else(|| {
+            self.screens.iter().find(|s| s.m.id == target_mon).map(|s| {
+                let m = &s.m;
+                rect(m.x as f32 + m.w as f32 * 0.14, m.y as f32 + m.h as f32 * 0.10, m.w as f32 * 0.72, m.h as f32 * 0.80)
+            })
+        });
+        let Some(to) = to else { return };
+        if let Some(s) = self.screens.iter_mut().find(|s| s.m.id == target_mon) {
+            let origin = if target_mon == monitor { from } else { rect(self.st.cfg.bar.distance + 8.0, s.ctx.h * 0.35, 44.0, 44.0) };
+            s.window_emerge(&self.st, self.motion, id, origin, to);
+        }
+    }
+    /// Interactive macOS-style screen corners (Hot Corners) with 160ms dwell and 28px hysteresis latch.
+    fn check_hot_corners(&mut self, cursor: (i32, i32)) {
+        if !matches!(self.grab, crate::input::Grab::None) || self.shown.menu.is_some() {
+            self.hot_corner_armed = None;
+            return;
+        }
+        let mon = util::monitor_at(cursor.0, cursor.1);
+        let Some(idx) = self.screens.iter().position(|s| s.m.id == mon) else {
+            self.hot_corner_armed = None;
+            self.hot_corner_fired = None;
+            return;
+        };
+        if self.covered.contains(&mon) {
+            self.hot_corner_armed = None;
+            return;
+        }
+        let m = self.screens[idx].m.clone();
+        let scale = self.screens[idx].scale;
+        let zone = (12.0 * scale).round() as i32;
+        let release = (28.0 * scale).round() as i32;
+        let (dx_l, dx_r, dy_t, dy_b) = (cursor.0 - m.x, m.x + m.w - 1 - cursor.0, cursor.1 - m.y, m.y + m.h - 1 - cursor.1);
+        // Clear hysteresis latch once the cursor leaves the fired corner by `release` pixels.
+        if let Some((f_mon, f_corner)) = self.hot_corner_fired {
+            let still_near = f_mon == mon
+                && match f_corner {
+                    Corner::TopLeft => dx_l <= release && dy_t <= release,
+                    Corner::TopRight => dx_r <= release && dy_t <= release,
+                    Corner::BottomLeft => dx_l <= release && dy_b <= release,
+                    Corner::BottomRight => dx_r <= release && dy_b <= release,
+                    Corner::Off => false,
+                };
+            if !still_near {
+                self.hot_corner_fired = None;
+            }
+        }
+        let hit = if dx_l <= zone && dy_t <= zone {
+            Some(Corner::TopLeft)
+        } else if dx_r <= zone && dy_t <= zone {
+            Some(Corner::TopRight)
+        } else if dx_l <= zone && dy_b <= zone {
+            Some(Corner::BottomLeft)
+        } else if dx_r <= zone && dy_b <= zone {
+            Some(Corner::BottomRight)
+        } else {
+            None
+        };
+        let Some(corner) = hit else {
+            self.hot_corner_armed = None;
+            return;
+        };
+        let action = self.st.cfg.bar.hot_corner(corner);
+        if action == HotCorner::Off {
+            self.hot_corner_armed = None;
+            return;
+        }
+        if self.hot_corner_fired == Some((mon, corner)) {
+            return;
+        }
+        match self.hot_corner_armed {
+            Some((a_mon, a_corner, since)) if a_mon == mon && a_corner == corner => {
+                if since.elapsed() >= Duration::from_millis(160) {
+                    self.hot_corner_armed = None;
+                    self.hot_corner_fired = Some((mon, corner));
+                    self.screens[idx].corner_glow(corner, self.motion);
+                    match action {
+                        HotCorner::ShowDesktop => self.show_desktop(),
+                        HotCorner::Switcher => {
+                            if self.panel() == Some(&What::Switcher) {
+                                self.close(true);
+                            } else {
+                                self.open_switcher();
+                            }
+                        }
+                        HotCorner::Stage => {
+                            if self.panel() == Some(&What::Stage) {
+                                self.close(false);
+                            } else {
+                                self.windows();
+                                self.open_soft(What::Stage, mon, Rect::default());
+                            }
+                        }
+                        HotCorner::Start => {
+                            if self.panel() == Some(&What::Start) {
+                                self.close(true);
+                            } else {
+                                self.open(What::Start, Some(mon), None);
+                            }
+                        }
+                        HotCorner::Lock => {
+                            self.close(false);
+                            util::session::lock();
+                        }
+                        HotCorner::Off => {}
+                    }
+                }
+            }
+            _ => {
+                self.hot_corner_armed = Some((mon, corner, Instant::now()));
+                self.screens[idx].corner_glow(corner, self.motion);
+            }
+        }
+    }
     pub fn at_edge(&self, s: &Overlay) -> bool {
         let reach = if self.st.cfg.bar.edge.vertical() { (12.0 * s.scale).max(6.0) } else { (6.0 * s.scale).max(4.0) };
-        self.depth(s).is_some_and(|d| (d as f32) <= reach) && !s.spares(self.pointer().0)
+        let (x, y) = self.pointer();
+        if self.st.cfg.bar.edge == Edge::Left {
+            let hot_pad = (16.0 * s.scale).round() as i32;
+            if self.st.cfg.bar.corner_tl != HotCorner::Off && y - s.m.y <= hot_pad {
+                return false;
+            }
+            if self.st.cfg.bar.corner_bl != HotCorner::Off && s.m.y + s.m.h - y <= hot_pad {
+                return false;
+            }
+        }
+        self.depth(s).is_some_and(|d| (d as f32) <= reach) && !s.spares(x)
     }
-    /// Pointer is touching the right edge of `s` (below the top-right window close-button safe zone).
+    /// Pointer is touching the right edge of `s` (below the top-right window close-button safe zone,
+    /// and above the bottom-right hot corner when enabled).
     pub fn at_right_edge(&self, s: &Overlay) -> bool {
         if !self.st.cfg.bar.right_stage {
             return false;
         }
         let (x, y) = self.pointer();
-        util::monitor_at(x, y) == s.m.id && (s.m.x + s.m.w - x) as f32 <= (12.0 * s.scale).max(6.0) && (y - s.m.y) as f32 >= 48.0 * s.scale
+        let bot_safe = if self.st.cfg.bar.corner_br != HotCorner::Off { 32.0 * s.scale } else { 0.0 };
+        util::monitor_at(x, y) == s.m.id
+            && (s.m.x + s.m.w - x) as f32 <= (12.0 * s.scale).max(6.0)
+            && (y - s.m.y) as f32 >= 48.0 * s.scale
+            && (s.m.y + s.m.h - y) as f32 >= bot_safe
     }
     fn near(&self, s: &Overlay) -> bool {
         self.depth(s).is_some_and(|d| (d as f32) < (72.0 + self.st.cfg.bar.distance) * s.scale)
